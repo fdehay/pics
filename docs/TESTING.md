@@ -17,8 +17,8 @@ The suite currently covers:
   trips, clamping of out-of-range intervals, malformed JSON, the override
   path, and one-time migration of legacy settings without overwriting newer
   settings.
-- Natural-order folder scanning, hidden-file and non-media skipping, phone
-  video formats, the 100 MB video limit, top-level-only unless recursive,
+- Natural-order folder scanning, hidden-file and non-media skipping, HEIC/HEIF
+  inclusion, phone video formats, the 100 MB video limit, top-level-only unless recursive,
   nested-media rescanning through the Subfolders toggle, and missing folders.
 - Omarchy palette parsing, quoted/bare/commented values, light/dark
   detection and fallbacks (same tests as `todos`).
@@ -44,6 +44,12 @@ The suite currently covers:
   directions; the empty-folder caption; and the video mute callback.
 - ffprobe stream parsing and newest-frame selection, including ignoring
   non-frame files.
+
+## HEIC manual checks
+
+Run `pics` against a folder containing an iPhone HEIC photo. It should appear in
+the folder count and decode without requiring `libheif`; malformed HEIC files
+should report the path instead of opening a window with a broken image.
 
 ## Video manual checks
 

@@ -8,6 +8,7 @@ license = "MIT"
 
 [dependencies]
 fs2 = "0.4"
+heic-decoder = "0.1.1"
 i-slint-core = "1.19.1"
 image = "0.25"
 notify = "9"

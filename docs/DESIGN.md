@@ -98,6 +98,8 @@ legacy `PIC_CONFIG`) override prevents migration.
 - Slint's `Image` is not `Send`, so the worker thread produces plain
   `Pixels { width, height, rgba: Vec<u8> }` (`src/decode.rs`); the UI thread
   copies that into a `SharedPixelBuffer<Rgba8Pixel>` and makes the `Image`.
+- HEIC/HEIF still images use the pure-Rust `heic-decoder` crate and are converted
+  to RGBA8; no system `libheif` installation is required.
 - Only the newest request matters: the worker drains its queue to the latest
   path before decoding, and stale results are dropped on the UI thread.
 - The folder watcher (recursive `notify`, matching `todos`' theme watcher

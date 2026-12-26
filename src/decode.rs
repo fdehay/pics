@@ -4,6 +4,7 @@
 //! any supported file into a `Pixels` value on the worker thread, and the UI
 //! thread wraps it with `Pixels::into_image`.
 
+use crate::library::is_heic;
 use std::fs;
 use std::io::BufReader;
 use std::path::Path;
@@ -27,6 +28,9 @@ impl Pixels {
 
 /// Decode the file at `path` (format guessed from content, then extension).
 pub fn decode(path: &Path) -> Result<Pixels, String> {
+    if is_heic(path) {
+        return decode_heic(path);
+    }
     let file = fs::File::open(path)
         .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
     let reader = image::ImageReader::new(BufReader::new(file))
@@ -40,6 +44,25 @@ pub fn decode(path: &Path) -> Result<Pixels, String> {
         width: rgba.width(),
         height: rgba.height(),
         rgba: rgba.into_raw(),
+    })
+}
+
+fn decode_heic(path: &Path) -> Result<Pixels, String> {
+    let bytes =
+        fs::read(path).map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+    let decoded = heic_decoder::decode(&bytes)
+        .map_err(|error| format!("Could not display {}: {error}", path.display()))?;
+    let rgba = decoded
+        .to_rgba8()
+        .map_err(|error| format!("Could not display {}: {error}", path.display()))?;
+    let width = u32::try_from(rgba.width)
+        .map_err(|_| format!("Image is too wide to display: {}", path.display()))?;
+    let height = u32::try_from(rgba.height)
+        .map_err(|_| format!("Image is too tall to display: {}", path.display()))?;
+    Ok(Pixels {
+        width,
+        height,
+        rgba: rgba.data,
     })
 }
 
@@ -74,6 +97,10 @@ mod tests {
         std::fs::write(&path, b"not an image").unwrap();
         let error = decode(&path).unwrap_err();
         assert!(error.contains("broken.png"), "{error}");
+        let heic = directory.path().join("broken.heic");
+        std::fs::write(&heic, b"not an image").unwrap();
+        let error = decode(&heic).unwrap_err();
+        assert!(error.contains("broken.heic"), "{error}");
         assert!(decode(&directory.path().join("missing.png")).is_err());
     }
 }

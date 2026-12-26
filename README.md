@@ -71,8 +71,8 @@ When the delete popup is open, **Esc** cancels it instead of toggling playback.
 
 ## Supported media
 
-- **Images:** PNG, JPEG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA, and other
-  formats supported by the Rust `image` crate.
+- **Images:** PNG, JPEG, HEIC/HEIF, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA,
+  and other formats supported by the Rust `image` crate.
 - **Videos:** MP4, MOV, M4V, WebM, MKV, 3GP, MPG, and MPEG through mpv/FFmpeg.
 - Videos larger than **100 MB** are skipped during scanning. Video frames are
   bounded to 1280×720 to keep temporary storage reasonable.

@@ -6,6 +6,9 @@ pub const IMAGE_EXTENSIONS: &[&str] = &[
     "hdr", "pnm", "ff",
 ];
 
+/// Apple and other HEIF still-image containers.
+pub const HEIC_EXTENSIONS: &[&str] = &["heic", "heif"];
+
 /// Common phone and desktop video containers. mpv/FFmpeg handle the codecs.
 pub const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "webm", "mkv", "3gp", "mpg", "mpeg"];
 
@@ -13,7 +16,11 @@ pub const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "webm", "mkv", "3gp
 pub const MAX_VIDEO_BYTES: u64 = 100_000_000;
 
 pub fn is_image(path: &Path) -> bool {
-    has_extension(path, IMAGE_EXTENSIONS)
+    has_extension(path, IMAGE_EXTENSIONS) || is_heic(path)
+}
+
+pub fn is_heic(path: &Path) -> bool {
+    has_extension(path, HEIC_EXTENSIONS)
 }
 
 pub fn is_video(path: &Path) -> bool {
@@ -36,7 +43,7 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
 
 /// Sorted relative paths of supported media under `folder`.
 ///
-/// Hidden entries (names starting with a dot) and non-pictures are skipped.
+/// Hidden entries (names starting with a dot) and unsupported files are skipped.
 /// Results are relative so they can be stored in the config and are sorted
 /// naturally (case-insensitively) for a predictable slideshow order.
 pub fn scan(folder: &Path, recursive: bool) -> Vec<String> {
@@ -139,16 +146,20 @@ mod tests {
         std::fs::write(root.join("b10.jpg"), b"").unwrap();
         std::fs::write(root.join("b2.JPG"), b"").unwrap();
         std::fs::write(root.join("a.png"), b"").unwrap();
+        std::fs::write(root.join("phone.heic"), b"").unwrap();
         std::fs::write(root.join("notes.txt"), b"").unwrap();
         std::fs::write(root.join(".hidden.png"), b"").unwrap();
         std::fs::create_dir(root.join("sub")).unwrap();
         std::fs::write(root.join("sub/c.webp"), b"").unwrap();
         std::fs::write(root.join("sub/readme.md"), b"").unwrap();
 
-        assert_eq!(scan(root, false), vec!["a.png", "b2.JPG", "b10.jpg"]);
+        assert_eq!(
+            scan(root, false),
+            vec!["a.png", "b2.JPG", "b10.jpg", "phone.heic"]
+        );
         assert_eq!(
             scan(root, true),
-            vec!["a.png", "b2.JPG", "b10.jpg", "sub/c.webp"]
+            vec!["a.png", "b2.JPG", "b10.jpg", "phone.heic", "sub/c.webp"]
         );
     }
 
