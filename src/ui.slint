@@ -3,7 +3,7 @@
 // Layout: slim header (app name, folder, position), the picture itself, and a
 // footer bar with play/pause, previous, next, interval, progress, subfolder,
 // fit and caption toggles. Keys: Left/Right (P/N), Delete/SUPPR/Enter (twice to delete),
-// Space/Esc (playback), M (video mute), R (subfolders), F, +/-, F1, H,
+// Space/Esc (playback), M (video mute), S (subfolders), R (rotate), F, +/-, F1, H,
 // q or Ctrl+Q/W (quit). Mouse wheel over the media also steps previous/next.
 
 component GlyphButton inherits Rectangle {
@@ -53,6 +53,7 @@ export component PicsWindow inherits Window {
     // Text shown in place of the picture while the folder is empty or a file
     // failed to decode. Empty while a decode is in flight.
     in property <string> caption;
+    in property <string> picture-name;
     in property <string> folder-text;
     in property <string> position-text;
     in property <string> status;
@@ -79,6 +80,7 @@ export component PicsWindow inherits Window {
     callback toggle-play;
     callback toggle-mute;
     callback toggle-recursive;
+    callback rotate-current;
     callback cycle-interval;
     callback shorten-interval;
     callback delete-current;
@@ -353,6 +355,23 @@ export component PicsWindow inherits Window {
                 overflow: elide;
             }
         }
+
+        // Always keep the current filename centered at the bottom of the window,
+        // including when H hides the rest of the chrome.
+        if root.picture-name != "": Rectangle {
+            height: 24px;
+            background: root.theme-lighter-background;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: root.picture-name;
+                color: root.theme-foreground;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
     }
 
     // Keyboard surface covering the window. Declared last so it catches clicks
@@ -399,8 +418,11 @@ export component PicsWindow inherits Window {
             } else if root.is-video && (event.text == "m" || event.text == "M") {
                 root.toggle-mute();
                 accept
-            } else if event.text == "r" || event.text == "R" {
+            } else if event.text == "s" || event.text == "S" {
                 root.toggle-recursive();
+                accept
+            } else if event.text == "r" || event.text == "R" {
+                root.rotate-current();
                 accept
             } else if event.text == Key.Delete || event.text == Key.Return {
                 // The first press asks for confirmation; the second press

@@ -85,6 +85,30 @@ impl Slideshow {
         Ok(true)
     }
 
+    /// Rotate the current still picture into a new file and make that copy active.
+    pub fn rotate_current(&mut self) -> Result<PathBuf, String> {
+        let path = self
+            .current_path()
+            .ok_or_else(|| "No picture to rotate.".to_string())?;
+        if library::is_video(&path) {
+            return Err("Rotation is only available for pictures.".into());
+        }
+        let rotated = crate::rotate::rotate_image(&path)?;
+        let relative = rotated
+            .strip_prefix(&self.folder)
+            .map_err(|error| format!("Could not locate rotated picture: {error}"))?
+            .to_string_lossy()
+            .into_owned();
+        self.slides = library::scan(&self.folder, self.config.recursive);
+        self.index = self
+            .slides
+            .iter()
+            .position(|slide| slide == &relative)
+            .ok_or_else(|| format!("Rotated picture was not found: {}", rotated.display()))?;
+        self.elapsed = Duration::ZERO;
+        Ok(rotated)
+    }
+
     /// Advance (positive) or go back (negative), wrapping around. Returns
     /// false when there is nothing to move to.
     pub fn step(&mut self, direction: i32) -> bool {
@@ -253,7 +277,8 @@ Shortcuts:
   Delete/SUPPR/Enter  delete current media (press twice to confirm)
   Space / Esc     play / pause the timer or current video
   M               mute / unmute the current video
-  R               include / exclude subfolders
+  S               include / exclude subfolders
+  R               rotate current picture +90 into a new PNG
   F               fit (letterbox) or cover (crop) the window
   + / =           longer interval (30s, 1m, 2m, 3m, 5m, 10m)
   - / _           shorter interval

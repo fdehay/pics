@@ -51,5 +51,5 @@ to the new settings path once, without deleting the old file.
 - The folder watcher triggered a rescan when a file was added to the folder.
 - A generated MP4 with an audio track played through mpv, produced frames in
   the window, responded to **M** mute, and advanced to the next image at EOF.
-- **Esc** toggled mpv pause off/on without closing the window; **R** enabled
+- **Esc** toggled mpv pause off/on without closing the window; **S** enabled
   recursive scanning and saved `recursive: true`.

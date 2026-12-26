@@ -38,8 +38,10 @@ The suite currently covers:
 - The real Slint window (headless testing backend): button callbacks move
   between pictures and save the config; play, interval cycling, fit, hints and
   veil callbacks; keyboard shortcuts (`Right`, `Left`, `Space`, `F1`) after
-  startup focus; Escape toggles playback without quitting; both Super keys
-  ignored without quitting; Ctrl+Q/Ctrl+W quit
+  startup focus; **S** toggles subfolders; **R** rotates a real PNG into a new
+  copy, preserves the original, activates the copy, and saves `last`; the bottom
+  filename follows navigation; Escape toggles playback without quitting; both
+  Super keys ignored without quitting; Ctrl+Q/Ctrl+W quit
   with letter and control-character event forms; mouse-wheel navigation in both
   directions; the empty-folder caption; and the video mute callback.
 - ffprobe stream parsing and newest-frame selection, including ignoring
@@ -75,6 +77,8 @@ grim -g "<x,y w x h>" shot.png
 wtype -k Right              # next; config.json "last" changes
 wtype -k space              # pause; "autoplay": false
 wtype -k Escape             # pauses/resumes (q quits; also Ctrl+Q/Ctrl+W)
+wtype -k s                  # toggle subfolders
+wtype -k r                  # rotate current picture into a new PNG (use a temp folder)
 ```
 
 Notes from the live run:

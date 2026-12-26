@@ -718,6 +718,37 @@ fn wire(window: &PicsWindow, slideshow: &Rc<RefCell<Slideshow>>, view: &Rc<RefCe
     });
 
     let window_weak = window.as_weak();
+    let rotate_slideshow = slideshow.clone();
+    let rotate_view = view.clone();
+    window.on_rotate_current(move || {
+        let Some(window) = window_weak.upgrade() else {
+            return;
+        };
+        let mut slideshow = rotate_slideshow.borrow_mut();
+        let mut view = rotate_view.borrow_mut();
+        view.cancel_delete_confirmation();
+        match slideshow.rotate_current() {
+            Ok(_) => {
+                // The new path is decoded by the normal timer/worker path.
+                view.video.take();
+                view.video_failed = None;
+                view.shown = None;
+                view.status.clear();
+                window.set_current_image(Image::default());
+                window.set_has_image(false);
+                if let Err(error) = slideshow.save() {
+                    view.status = error;
+                }
+                render(&window, &slideshow, &view);
+            }
+            Err(error) => {
+                view.status = error;
+                render(&window, &slideshow, &view);
+            }
+        }
+    });
+
+    let window_weak = window.as_weak();
     let mute_slideshow = slideshow.clone();
     let mute_view = view.clone();
     window.on_toggle_mute(move || {
@@ -863,6 +894,7 @@ fn render(window: &PicsWindow, slideshow: &Slideshow, view: &View) {
     window.set_folder_text(slideshow.folder_text().into());
     window.set_position_text(slideshow.position_text().into());
     window.set_caption(caption_to_show(slideshow, view).into());
+    window.set_picture_name(slideshow.current().unwrap_or("").into());
     window.set_playing(slideshow.playing);
     window.set_interval_text(playback::mmss(slideshow.config.interval_secs).into());
     window.set_progress(slideshow.progress());
@@ -961,6 +993,7 @@ mod tests {
     fn buttons_move_between_pictures_and_persist() {
         let (window, slideshow, _view, directory) = test_window();
         assert_eq!(window.get_position_text(), "1 / 3");
+        assert_eq!(window.get_picture_name(), "a.png");
         assert_eq!(window.get_interval_text(), "1:00");
         assert!(
             window.get_folder_text().starts_with(".tmp"),
@@ -971,6 +1004,7 @@ mod tests {
         window.invoke_next();
         assert_eq!(slideshow.borrow().current(), Some("b10.jpg"));
         assert_eq!(window.get_position_text(), "2 / 3");
+        assert_eq!(window.get_picture_name(), "b10.jpg");
 
         window.invoke_previous();
         window.invoke_previous();
@@ -1003,6 +1037,44 @@ mod tests {
         window.invoke_toggle_recursive();
         assert!(!window.get_recursive());
         assert!(!config::Config::load(&directory.path().join("config.json")).recursive);
+    }
+
+    #[test]
+    fn subfolders_shortcut_uses_s() {
+        let (window, slideshow, _view, _directory) = test_window();
+        press(&window, "s");
+        assert!(slideshow.borrow().config.recursive);
+        assert!(window.get_recursive());
+        press(&window, "s");
+        assert!(!slideshow.borrow().config.recursive);
+        assert!(!window.get_recursive());
+    }
+
+    #[test]
+    fn rotate_shortcut_creates_copy_and_makes_it_active() {
+        let (window, slideshow, _view, directory) = test_window();
+        let original = directory.path().join("a.png");
+        let image = image::RgbaImage::from_fn(2, 1, |x, _| {
+            if x == 0 {
+                image::Rgba([255, 0, 0, 255])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            }
+        });
+        image.save(&original).unwrap();
+
+        press(&window, "r");
+        let rotated = directory.path().join("a.rotated.png");
+        assert!(original.exists(), "rotation must preserve the original");
+        assert!(rotated.exists(), "rotation must save a new PNG");
+        assert_eq!(slideshow.borrow().current(), Some("a.rotated.png"));
+        assert!(
+            !slideshow.borrow().config.recursive,
+            "R must not toggle subfolders"
+        );
+        assert_eq!(window.get_picture_name(), "a.rotated.png");
+        let saved = config::Config::load(&directory.path().join("config.json"));
+        assert_eq!(saved.last.as_deref(), Some("a.rotated.png"));
     }
 
     #[test]

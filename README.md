@@ -16,6 +16,7 @@ or cloud services.
 - **Pictures and videos** in natural order, with optional subfolder scanning.
 - **Keyboard and mouse control**: arrows, mouse wheel, play/pause, fit/cover,
   interval controls, and a distraction-free chrome toggle.
+- **Image rotation**: **R** saves a 90° rotated PNG copy without replacing the original.
 - **Video with sound** through mpv and FFmpeg, with a speaker button and **M**
   mute shortcut.
 - **Confirmed deletion**: **Delete/SUPPR** or **Enter** opens a popup; press again
@@ -58,7 +59,8 @@ pics --interval 180       # three minutes between pictures
 | **Mouse wheel over media** | Wheel up: previous; wheel down: next |
 | **Space / Esc** | Play or pause the timer or current video |
 | **M** | Mute / unmute the current video |
-| **R** | Include / exclude subfolders and rescan |
+| **S** | Include / exclude subfolders and rescan |
+| **R** | Rotate the current picture +90° into a new PNG |
 | **Delete / SUPPR / Enter**, twice | Open and confirm deletion |
 | **F** | Fit (letterbox) ↔ cover (crop) |
 | **+ / =** | Longer picture interval |
@@ -68,6 +70,10 @@ pics --interval 180       # three minutes between pictures
 | **q**, **Ctrl+Q**, or **Ctrl+W** | Quit |
 
 When the delete popup is open, **Esc** cancels it instead of toggling playback.
+Rotation creates `name.rotated.png` (or `name.rotated-2.png`, etc.) beside the
+original and makes the copy active; the original is never overwritten. Videos
+cannot be rotated. The current filename is always shown centered at the bottom
+of the window.
 
 ## Supported media
 
@@ -92,7 +98,7 @@ Settings are stored in `~/.config/pics/config.json` (override with `PICS_CONFIG`
 ```
 
 - `interval_secs` defaults to **150 seconds** and is clamped to 5–3600 seconds.
-- `recursive` can also be toggled with the **Subfolders** button or **R**.
+- `recursive` can also be toggled with the **Subfolders** button or **S**.
 - `last` is relative to the selected folder.
 - When upgrading from the old app name, an existing `~/.config/pic/config.json`
   is copied to the new location once; the old file is left untouched.

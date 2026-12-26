@@ -48,8 +48,8 @@ it walks the item tree for the accessible label `pics-keys` and calls
 would be swallowed until the window was clicked.
 
 The handler covers `Left`/`Right` and `P`/`N`, `Delete`/`SUPPR`/`Enter` (two
-presses are required to delete), `Space`/`Esc` for playback, `M` for video mute, `R`
-for subfolders, `F`, `F1`, `H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
+presses are required to delete), `Space`/`Esc` for playback, `M` for video mute, `S`
+for subfolders, `R` for rotation, `F`, `F1`, `H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
 `Ctrl+Q`/`Ctrl+W`. Escape cancels the delete popup when it is visible; otherwise
 it toggles playback and never closes the window. Control characters `\u{11}`
 and `\u{17}` are accepted for those combos only when Ctrl is detected; `\u{17}`
@@ -76,7 +76,7 @@ and calls `slint::quit_event_loop`; `run()` returns and main exits.
 - `interval_secs` is clamped to 5–3600 on load and on the command line; the
   default is 150 (two and a half minutes, "a couple of minutes").
 - `recursive` includes nested folders when enabled. The footer **Subfolders**
-  button and **R** toggle it, rescan immediately, and save the choice.
+  button and **S** toggle it, rescan immediately, and save the choice.
 - `last` is a file name relative to the folder. `resume` picks the slide with
   that name, or the first slide if it has disappeared.
 - Saves go to `config.json.tmp` then rename, so a crash never leaves a
@@ -106,6 +106,15 @@ legacy `PIC_CONFIG`) override prevents migration.
   style) only raises an `AtomicBool`; the 50 ms timer turns events into a
   rescan once the folder has been quiet for 400 ms. `rescan` stays on the
   current picture if it still exists.
+
+## Rotation and filename
+
+- **R** rotates the current still picture 90 degrees clockwise and writes a new
+  PNG beside it (`name.rotated.png`, then `name.rotated-2.png`, and so on). The
+  original is preserved and the new copy becomes the active slide.
+- Rotation uses the normal decoder, including HEIC/HEIF, and refuses videos.
+- The current filename has a dedicated bottom-centered bar in the window, so it
+  remains visible when **H** hides the controls.
 
 ## Video playback
 
