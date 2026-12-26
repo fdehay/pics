@@ -47,8 +47,8 @@ it walks the item tree for the accessible label `pic-keys` and calls
 `todos` focuses its task rows. Without that, the first keypress after launch
 would be swallowed until the window was clicked.
 
-The handler covers `Left`/`Right` and `P`/`N`, `Delete` (SUPPR; two presses
-are required to delete), `Space`/`Esc` for playback, `M` for video mute, `R`
+The handler covers `Left`/`Right` and `P`/`N`, `Delete`/`SUPPR`/`Enter` (two
+presses are required to delete), `Space`/`Esc` for playback, `M` for video mute, `R`
 for subfolders, `F`, `F1`, `H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
 `Ctrl+Q`/`Ctrl+W`. Escape cancels the delete popup when it is visible; otherwise
 it toggles playback and never closes the window. Control characters `\u{11}`

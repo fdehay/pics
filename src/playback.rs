@@ -250,7 +250,7 @@ videos are skipped.
 
 Shortcuts:
   Left / Right    previous / next picture (also P / N)
-  Delete (SUPPR)  delete current media (press twice to confirm)
+  Delete/SUPPR/Enter  delete current media (press twice to confirm)
   Space / Esc     play / pause the timer or current video
   M               mute / unmute the current video
   R               include / exclude subfolders

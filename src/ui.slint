@@ -2,7 +2,7 @@
 //
 // Layout: slim header (app name, folder, position), the picture itself, and a
 // footer bar with play/pause, previous, next, interval, progress, subfolder,
-// fit and caption toggles. Keys: Left/Right (P/N), Delete/SUPPR (twice to delete),
+// fit and caption toggles. Keys: Left/Right (P/N), Delete/SUPPR/Enter (twice to delete),
 // Space/Esc (playback), M (video mute), R (subfolders), F, +/-, F1, H,
 // q or Ctrl+Q/W (quit). Mouse wheel over the media also steps previous/next.
 
@@ -402,9 +402,9 @@ export component PicWindow inherits Window {
             } else if event.text == "r" || event.text == "R" {
                 root.toggle-recursive();
                 accept
-            } else if event.text == Key.Delete {
-                // The first press asks for confirmation; the Rust callback
-                // deletes only after a second press on the same picture.
+            } else if event.text == Key.Delete || event.text == Key.Return {
+                // The first press asks for confirmation; the second press
+                // (Delete/SUPPR or Enter) deletes only after confirmation.
                 root.delete-current();
                 accept
             } else if event.text == Key.Space {
@@ -471,7 +471,7 @@ export component PicWindow inherits Window {
                     horizontal-alignment: center;
                 }
                 Text {
-                    text: "Press SUPPR again to confirm, or choose Cancel.";
+                    text: "Press SUPPR or Enter to confirm, or choose Cancel.";
                     color: root.theme-muted;
                     font-size: 12px;
                     wrap: word-wrap;

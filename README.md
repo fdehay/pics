@@ -18,9 +18,9 @@ picture or film every couple of minutes, and a couple of keys to nudge it along.
   stepping by hand still works while paused.
 - **Subfolders** in the footer, or **R**, includes or excludes nested folders
   and rescans immediately. The choice is saved in the config.
-- **Delete (SUPPR)** opens a centered confirmation dialog before deleting the
-  current picture or video; press it a second time or click **Delete** to
-  confirm.
+- **Delete (SUPPR)** or **Enter** opens a centered confirmation dialog before
+  deleting the current picture or video; press either key again or click
+  **Delete** to confirm.
   **Cancel**, clicking outside, Escape, navigation, or a five-second timeout
   dismisses the dialog.
 - **F** toggles fit/cover, **H** hides every bit of chrome for a bare picture,
@@ -94,7 +94,7 @@ pic --interval 180       # 3 minutes
 | --- | --- |
 | Left / Right (P / N) | previous / next picture or video |
 | Mouse wheel over picture | wheel up: previous; wheel down: next |
-| Delete (SUPPR), twice | open/confirm deletion in the centered dialog |
+| Delete / SUPPR / Enter, twice | open/confirm deletion in the centered dialog |
 | Space / Esc | play / pause the timer or current video |
 | R | include / exclude subfolders |
 | M (video only) | mute / unmute video sound |

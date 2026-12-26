@@ -27,9 +27,9 @@ The suite currently covers:
 - Interval cycling in both directions (`+`/`-`) and `mmss` formatting.
 - Saving and resuming the same picture and interval; rescan staying on the
   current picture or clamping when it is deleted.
-- Deleting the current picture only after a second Delete/SUPPR press, including
-  the centered confirmation dialog, Cancel/Escape, and cancellation when
-  navigating away.
+- Deleting the current picture only after a second Delete/SUPPR/Enter press,
+  including Enter confirming a SUPPR-opened popup, the centered confirmation
+  dialog, Cancel/Escape, and cancellation when navigating away.
 - Empty folders: `0 / 0`, "No pictures or videos in …" caption, `· empty`
   folder text.
 - CLI parsing: folder, `--interval`/`-i`, `--help`, bounds, unknown options.

@@ -1136,6 +1136,21 @@ mod tests {
     }
 
     #[test]
+    fn enter_confirms_delete_confirmation() {
+        let (window, _slideshow, view, directory) = test_window();
+        let picture = directory.path().join("a.png");
+
+        press(&window, Key::Delete);
+        assert!(picture.exists());
+        assert!(view.borrow().delete_pending.is_some());
+
+        press(&window, Key::Return);
+        assert!(!picture.exists(), "Enter must confirm the delete popup");
+        assert!(view.borrow().delete_pending.is_none());
+        assert!(!window.get_delete_confirmation_visible());
+    }
+
+    #[test]
     fn navigation_cancels_delete_confirmation() {
         let (window, slideshow, view, directory) = test_window();
         press(&window, Key::Delete);
