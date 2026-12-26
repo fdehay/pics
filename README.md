@@ -1,12 +1,12 @@
-# pic
+# pics
 
 <p align="center">
-  <img src="share/pic.svg" width="72" alt="pic icon" />
+  <img src="share/pics.svg" width="72" alt="pics icon" />
 </p>
 
 **A tiny, keyboard-first picture and video slideshow for Omarchy.**
 
-`pic` shows a local folder in one lightweight [Slint](https://slint.dev/) window.
+`pics` shows a local folder in one lightweight [Slint](https://slint.dev/) window.
 Images advance on a configurable timer; videos play with their original sound and
 advance when they finish. Everything stays on your machine—no uploads, accounts,
 or cloud services.
@@ -33,7 +33,7 @@ Requirements: Rust 1.95 or newer. Video playback also requires `mpv`,
 
 ```sh
 ./bin/build
-./target/release/pic ~/Pictures
+./target/release/pics ~/Pictures
 ```
 
 Or run directly with Cargo:
@@ -45,9 +45,9 @@ cargo run --release -- ~/Pictures
 Useful options:
 
 ```sh
-pic                      # saved folder, or ~/Pictures initially
-pic ~/Pictures/wallpapers
-pic --interval 180       # three minutes between pictures
+pics                      # saved folder, or ~/Pictures initially
+pics ~/Pictures/wallpapers
+pics --interval 180       # three minutes between pictures
 ```
 
 ## Controls
@@ -79,7 +79,7 @@ When the delete popup is open, **Esc** cancels it instead of toggling playback.
 
 ## Configuration
 
-Settings are stored in `~/.config/pic/config.json` (override with `PIC_CONFIG`):
+Settings are stored in `~/.config/pics/config.json` (override with `PICS_CONFIG`):
 
 ```json
 {
@@ -94,8 +94,11 @@ Settings are stored in `~/.config/pic/config.json` (override with `PIC_CONFIG`):
 - `interval_secs` defaults to **150 seconds** and is clamped to 5–3600 seconds.
 - `recursive` can also be toggled with the **Subfolders** button or **R**.
 - `last` is relative to the selected folder.
-- `PIC_MPV_AO=null` can be used for headless video testing without an audio
-  device; normal launches use the system audio output.
+- When upgrading from the old app name, an existing `~/.config/pic/config.json`
+  is copied to the new location once; the old file is left untouched.
+- `PICS_MPV_AO=null` can be used for headless video testing without an audio
+  device; normal launches use the system audio output. The old `PIC_*` variable
+  names remain supported as fallbacks.
 
 ## Install on Omarchy
 
@@ -106,7 +109,7 @@ From this directory:
 ```
 
 This installs the release binary, desktop entry, and icon under `~/.local`, so
-`pic` appears in the app launcher under **Graphics / Photography**.
+`pics` appears in the app launcher under **Graphics / Photography**.
 
 To start it at login as well:
 
@@ -124,9 +127,10 @@ configuration if Hyprland validation fails.
 ./bin/build    # optimized release binary
 ```
 
-The test suite covers settings, natural-order and recursive scanning, playback
-timing, image decoding, video metadata and frame selection, deletion, keyboard
-shortcuts, and the real Slint window using a headless testing backend.
+The test suite covers settings and legacy migration, natural-order and recursive
+scanning, playback timing, image decoding, video metadata and frame selection,
+deletion, keyboard shortcuts, and the real Slint window using a headless testing
+backend.
 
 More details are in [docs/DESIGN.md](docs/DESIGN.md),
 [docs/OMARCHY.md](docs/OMARCHY.md), and [docs/TESTING.md](docs/TESTING.md).

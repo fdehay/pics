@@ -1,9 +1,9 @@
 [package]
-name = "pic"
+name = "pics"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-description = "A small, Omarchy-themed picture slideshow for the desktop"
+description = "A small, Omarchy-themed picture and video slideshow for the desktop"
 license = "MIT"
 
 [dependencies]

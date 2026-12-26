@@ -1,4 +1,4 @@
-// pic — a small Omarchy-themed picture and video slideshow.
+// pics — a small Omarchy-themed picture and video slideshow.
 //
 // Layout: slim header (app name, folder, position), the picture itself, and a
 // footer bar with play/pause, previous, next, interval, progress, subfolder,
@@ -32,8 +32,8 @@ component GlyphButton inherits Rectangle {
     }
 }
 
-export component PicWindow inherits Window {
-    title: "pic";
+export component PicsWindow inherits Window {
+    title: "pics";
     preferred-width: 760px;
     preferred-height: 560px;
     min-width: 360px;
@@ -99,7 +99,7 @@ export component PicWindow inherits Window {
             spacing: 10px;
 
             Text {
-                text: "pic";
+                text: "pics";
                 color: root.theme-accent;
                 font-size: 12px;
                 font-weight: 700;
@@ -173,7 +173,7 @@ export component PicWindow inherits Window {
                 y: 24px;
                 width: parent.width - 48px;
                 height: parent.height - 48px;
-                text: root.caption + "\n\nDrop pictures into " + root.folder-text + ", or start pic with another folder.";
+                text: root.caption + "\n\nDrop pictures into " + root.folder-text + ", or start pics with another folder.";
                 color: root.theme-foreground;
                 font-size: 15px;
                 font-weight: 600;
@@ -366,7 +366,7 @@ export component PicWindow inherits Window {
         height: parent.height;
         focus-on-click: true;
         accessible-role: button;
-        accessible-label: "pic-keys";
+        accessible-label: "pics-keys";
         key-pressed(event) => {
             if ((event.modifiers.control || event.modifiers.meta)
                     && (event.text == "q" || event.text == "Q"))
@@ -384,7 +384,7 @@ export component PicWindow inherits Window {
                 root.cancel-delete();
                 accept
             } else if event.text == Key.Escape {
-                // Escape is a playback control, never a reason to close pic.
+                // Escape is a playback control, never a reason to close pics.
                 root.toggle-play();
                 accept
             } else if event.text == "q" || event.text == "Q" {

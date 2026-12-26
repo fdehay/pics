@@ -132,7 +132,9 @@ impl Player {
             command.arg("--pause");
         }
         // Useful for headless testing and machines without an audio device.
-        if let Ok(audio_output) = std::env::var("PIC_MPV_AO") {
+        if let Ok(audio_output) =
+            std::env::var("PICS_MPV_AO").or_else(|_| std::env::var("PIC_MPV_AO"))
+        {
             command.arg(format!("--ao={audio_output}"));
         }
         command.arg(path);
@@ -272,7 +274,7 @@ fn video_tempdir() -> Result<TempDir, String> {
     fs::create_dir_all(base)
         .map_err(|error| format!("Could not create {}: {error}", base.display()))?;
     tempfile::Builder::new()
-        .prefix("pic-video-")
+        .prefix("pics-video-")
         .tempdir_in(base)
         .map_err(|error| format!("Could not create video temporary folder: {error}"))
 }

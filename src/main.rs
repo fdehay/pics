@@ -1,11 +1,11 @@
 use fs2::FileExt;
 use notify::{RecursiveMode, Watcher};
-use pic::config;
-use pic::decode::{self, Pixels};
-use pic::library;
-use pic::playback::{self, Options, Slideshow};
-use pic::theme::{self, Palette};
-use pic::video;
+use pics::config;
+use pics::decode::{self, Pixels};
+use pics::library;
+use pics::playback::{self, Options, Slideshow};
+use pics::theme::{self, Palette};
+use pics::video;
 use slint::{ComponentHandle, Image, Timer};
 use std::cell::RefCell;
 use std::fs::{self, OpenOptions};
@@ -229,7 +229,7 @@ impl View {
     }
 }
 
-fn apply_palette(window: &PicWindow, palette: &Palette) {
+fn apply_palette(window: &PicsWindow, palette: &Palette) {
     window.set_theme_accent(palette.accent.to_slint());
     window.set_theme_accent_foreground(palette.accent_foreground.to_slint());
     window.set_theme_background(palette.background.to_slint());
@@ -239,7 +239,7 @@ fn apply_palette(window: &PicWindow, palette: &Palette) {
     window.set_theme_lighter_background(palette.lighter_background.to_slint());
 }
 
-fn watch_theme(window: &PicWindow, path: PathBuf) -> Result<notify::RecommendedWatcher, String> {
+fn watch_theme(window: &PicsWindow, path: PathBuf) -> Result<notify::RecommendedWatcher, String> {
     let window_weak = window.as_weak();
     let watched_path = path.clone();
     let theme_dir = path
@@ -331,7 +331,7 @@ fn instance_lock(path: &Path) -> Result<fs::File, String> {
         .open(path)
         .map_err(|error| format!("Could not open the instance lock: {error}"))?;
     file.try_lock_exclusive()
-        .map_err(|_| "pic is already running".to_string())?;
+        .map_err(|_| "pics is already running".to_string())?;
     Ok(file)
 }
 
@@ -340,12 +340,12 @@ fn main() {
         Ok(None) => {}
         Ok(Some(options)) => {
             if let Err(error) = run(options) {
-                eprintln!("pic: {error}");
+                eprintln!("pics: {error}");
                 std::process::exit(1);
             }
         }
         Err(error) => {
-            eprintln!("pic: {error}");
+            eprintln!("pics: {error}");
             std::process::exit(2);
         }
     }
@@ -357,7 +357,9 @@ fn run(options: Options) -> Result<(), String> {
     {
         return Err(format!("Not a folder: {}", folder.display()));
     }
-    let _instance = instance_lock(&config::data_dir().join("pic/instance.lock"))?;
+    config::migrate_legacy_config()
+        .map_err(|error| format!("Could not migrate settings: {error}"))?;
+    let _instance = instance_lock(&config::data_dir().join("pics/instance.lock"))?;
 
     let mut options = options;
     // Canonical folder so the saved setting does not depend on the current
@@ -380,9 +382,10 @@ fn run(options: Options) -> Result<(), String> {
     }
     let view = Rc::new(RefCell::new(View::new()));
 
-    let window = PicWindow::new().map_err(|error| error.to_string())?;
-    slint::set_xdg_app_id("pic").map_err(|error| error.to_string())?;
-    let theme_path = std::env::var_os("PIC_THEME_FILE")
+    let window = PicsWindow::new().map_err(|error| error.to_string())?;
+    slint::set_xdg_app_id("pics").map_err(|error| error.to_string())?;
+    let theme_path = std::env::var_os("PICS_THEME_FILE")
+        .or_else(|| std::env::var_os("PIC_THEME_FILE"))
         .map(PathBuf::from)
         .unwrap_or_else(theme::default_theme_path);
     apply_palette(&window, &Palette::load(&theme_path));
@@ -560,7 +563,7 @@ fn run(options: Options) -> Result<(), String> {
 
 /// Start, stop, and poll the current video without involving the image decoder.
 /// Returns true when the caller should refresh the rest of the window.
-fn sync_video(window: &PicWindow, slideshow: &mut Slideshow, view: &mut View) -> bool {
+fn sync_video(window: &PicsWindow, slideshow: &mut Slideshow, view: &mut View) -> bool {
     let current_video = slideshow
         .current_path()
         .as_ref()
@@ -665,7 +668,7 @@ fn sync_video(window: &PicWindow, slideshow: &mut Slideshow, view: &mut View) ->
 
 /// Connect buttons and keyboard shortcuts. Every callback mutates the
 /// slideshow, saves settings on changes worth remembering, and redraws.
-fn wire(window: &PicWindow, slideshow: &Rc<RefCell<Slideshow>>, view: &Rc<RefCell<View>>) {
+fn wire(window: &PicsWindow, slideshow: &Rc<RefCell<Slideshow>>, view: &Rc<RefCell<View>>) {
     macro_rules! on_change {
         ($setter:ident, |$show:ident| $body:expr) => {{
             let slideshow = slideshow.clone();
@@ -831,7 +834,7 @@ fn wire(window: &PicWindow, slideshow: &Rc<RefCell<Slideshow>>, view: &Rc<RefCel
 
 /// Give keyboard focus to the window-wide key surface, so shortcuts work
 /// immediately without first clicking the picture.
-fn focus_keys(window: &PicWindow) {
+fn focus_keys(window: &PicsWindow) {
     use i_slint_core::accessibility::AccessibleStringProperty;
     use i_slint_core::input::FocusReason;
     use i_slint_core::item_tree::ItemRc;
@@ -843,7 +846,7 @@ fn focus_keys(window: &PicWindow) {
     let target = root.visit_descendants(|item| {
         let matches = item
             .accessible_string_property(AccessibleStringProperty::Label)
-            .is_some_and(|label| label.as_str() == "pic-keys");
+            .is_some_and(|label| label.as_str() == "pics-keys");
         if matches {
             ControlFlow::Break(item.clone())
         } else {
@@ -856,7 +859,7 @@ fn focus_keys(window: &PicWindow) {
 }
 
 /// Update the cheap parts of the window (everything except the pixels).
-fn render(window: &PicWindow, slideshow: &Slideshow, view: &View) {
+fn render(window: &PicsWindow, slideshow: &Slideshow, view: &View) {
     window.set_folder_text(slideshow.folder_text().into());
     window.set_position_text(slideshow.position_text().into());
     window.set_caption(caption_to_show(slideshow, view).into());
@@ -904,7 +907,7 @@ mod tests {
     use slint::platform::Key;
 
     fn test_window() -> (
-        PicWindow,
+        PicsWindow,
         Rc<RefCell<Slideshow>>,
         Rc<RefCell<View>>,
         tempfile::TempDir,
@@ -923,7 +926,7 @@ mod tests {
         );
         let slideshow = Rc::new(RefCell::new(slideshow));
         let view = Rc::new(RefCell::new(View::new()));
-        let window = PicWindow::new().unwrap();
+        let window = PicsWindow::new().unwrap();
         render(&window, &slideshow.borrow(), &view.borrow());
         wire(&window, &slideshow, &view);
         window.show().unwrap();
@@ -934,7 +937,7 @@ mod tests {
         (window, slideshow, view, directory)
     }
 
-    fn press(window: &PicWindow, text: impl Into<slint::SharedString>) {
+    fn press(window: &PicsWindow, text: impl Into<slint::SharedString>) {
         let text = text.into();
         window
             .window()
@@ -944,7 +947,7 @@ mod tests {
             .dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
     }
 
-    fn scroll(window: &PicWindow, delta_y: f32) {
+    fn scroll(window: &PicsWindow, delta_y: f32) {
         window
             .window()
             .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
@@ -1088,7 +1091,7 @@ mod tests {
 
         press(&window, Key::Escape);
         assert!(!slideshow.borrow().playing);
-        assert!(window.window().is_visible(), "Escape must not close pic");
+        assert!(window.window().is_visible(), "Escape must not close pics");
 
         press(&window, Key::Escape);
         assert!(slideshow.borrow().playing);
@@ -1293,7 +1296,7 @@ mod tests {
             },
         );
         let view = View::new();
-        let window = PicWindow::new().unwrap();
+        let window = PicsWindow::new().unwrap();
         render(&window, &slideshow, &view);
         assert!(!window.get_has_image());
         assert!(window.get_caption().contains("No pictures"));

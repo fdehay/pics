@@ -2,7 +2,7 @@
 
 ## Shape of the app
 
-`pic` is a Slint 1.19 window with Rust doing everything behind it. The window
+`pics` is a Slint 1.19 window with Rust doing everything behind it. The window
 (`src/ui.slint`) has only properties and callbacks; the state lives in
 `src/playback.rs` (`Slideshow`), which has no Slint or window dependency, so
 it is easy to test.
@@ -17,7 +17,7 @@ decode worker ── Pixels ──►  render(window, slideshow, view)
 
 ### The window
 
-- **Header**: the `pic` label in the theme accent, the folder name (muted,
+- **Header**: the `pics` label in the theme accent, the folder name (muted,
   elided) and `3 / 12` at the right. Videos also show a subtle `M Mute`
   legend next to the position.
 - **Stage**: `Image` with `ImageFit.contain` (fit) or `ImageFit.cover` (cover),
@@ -42,7 +42,7 @@ wheel navigation (up = previous, down = next) without covering the edge arrows.
 
 `keys := FocusScope` covers the whole window (`focus-on-click: true`) and owns
 `key-pressed`. It is also given focus at startup from Rust (`focus_keys`):
-it walks the item tree for the accessible label `pic-keys` and calls
+it walks the item tree for the accessible label `pics-keys` and calls
 `WindowInner::set_focus_item` with `FocusReason::Programmatic`, the same way
 `todos` focuses its task rows. Without that, the first keypress after launch
 would be swallowed until the window was clicked.
@@ -58,7 +58,7 @@ and calls `slint::quit_event_loop`; `run()` returns and main exits.
 
 ## Settings
 
-`~/.config/pic/config.json` (or `$PIC_CONFIG`):
+`~/.config/pics/config.json` (or `$PICS_CONFIG`):
 
 ```json
 {
@@ -82,8 +82,13 @@ and calls `slint::quit_event_loop`; `run()` returns and main exits.
 - Saves go to `config.json.tmp` then rename, so a crash never leaves a
   half-written file.
 
-An instance lock in `$XDG_DATA_HOME/pic/instance.lock` (flock) stops a second
-`pic` from opening a second window and fighting over `last`.
+An instance lock in `$XDG_DATA_HOME/pics/instance.lock` (flock) stops a second
+`pics` from opening a second window and fighting over `last`.
+
+On the first launch after renaming the app, an existing legacy
+`~/.config/pic/config.json` is copied to the new settings path if no new file
+exists. The legacy file is preserved, and an explicit `PICS_CONFIG` (or the
+legacy `PIC_CONFIG`) override prevents migration.
 
 ## Pictures and decoding
 
@@ -113,8 +118,10 @@ An instance lock in `$XDG_DATA_HOME/pic/instance.lock` (flock) stops a second
   pipeline. mpv's IPC socket handles pause and mute; dropping the player kills
   mpv and removes its temporary files. Natural video completion advances the
   slideshow instead of using the picture interval timer.
-- `PIC_MPV_AO` can override mpv's audio output for headless testing (for
-  example, `PIC_MPV_AO=null`). Normal launches use the system default.
+- `PICS_MPV_AO` can override mpv's audio output for headless testing (for
+  example, `PICS_MPV_AO=null`). Normal launches use the system default. The old
+  `PIC_MPV_AO` name remains a fallback; `PICS_THEME_FILE` and `PICS_CONFIG` are
+  the corresponding new names for theme and settings overrides.
 
 ## Theme
 

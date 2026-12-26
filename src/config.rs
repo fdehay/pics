@@ -81,16 +81,44 @@ fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Where pictures come from unless a folder is chosen and remembered.
+/// Where pictures and videos come from unless a folder is chosen and remembered.
 pub fn default_pictures_dir() -> PathBuf {
     home_dir().join("Pictures")
 }
 
 pub fn config_path() -> PathBuf {
-    if let Some(value) = std::env::var_os("PIC_CONFIG").filter(|value| !value.is_empty()) {
+    if let Some(value) = std::env::var_os("PICS_CONFIG")
+        .or_else(|| std::env::var_os("PIC_CONFIG"))
+        .filter(|value| !value.is_empty())
+    {
         return PathBuf::from(value);
     }
-    config_dir().join("pic/config.json")
+    config_dir().join("pics/config.json")
+}
+
+/// Copy settings from the old app name once, leaving the legacy file untouched.
+pub fn migrate_legacy_config() -> std::io::Result<()> {
+    if std::env::var_os("PICS_CONFIG")
+        .or_else(|| std::env::var_os("PIC_CONFIG"))
+        .filter(|value| !value.is_empty())
+        .is_some()
+    {
+        return Ok(());
+    }
+    migrate_legacy_config_in(&config_dir())
+}
+
+fn migrate_legacy_config_in(base: &Path) -> std::io::Result<()> {
+    let legacy = base.join("pic/config.json");
+    let current = base.join("pics/config.json");
+    if current.exists() || !legacy.is_file() {
+        return Ok(());
+    }
+    if let Some(parent) = current.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::copy(legacy, current)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -104,6 +132,24 @@ mod tests {
         assert!(config.autoplay);
         assert!(!config.recursive);
         assert!(config.last.is_none());
+    }
+
+    #[test]
+    fn migrates_legacy_config_without_overwriting_new_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let legacy = directory.path().join("pic/config.json");
+        let current = directory.path().join("pics/config.json");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, r#"{"interval_secs": 180, "recursive": true}"#).unwrap();
+
+        migrate_legacy_config_in(directory.path()).unwrap();
+        assert_eq!(Config::load(&current).interval_secs, 180);
+        assert!(Config::load(&current).recursive);
+        assert!(legacy.exists(), "the legacy settings file is preserved");
+
+        std::fs::write(&current, r#"{"interval_secs": 60}"#).unwrap();
+        migrate_legacy_config_in(directory.path()).unwrap();
+        assert_eq!(Config::load(&current).interval_secs, 60);
     }
 
     #[test]

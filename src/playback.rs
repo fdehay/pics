@@ -239,9 +239,9 @@ pub fn mmss(secs: u32) -> String {
 }
 
 pub const HELP: &str = "\
-pic — a slideshow for an Omarchy desktop
+pics — a slideshow for an Omarchy desktop
 
-Usage: pic [FOLDER] [--interval SECONDS]
+Usage: pics [FOLDER] [--interval SECONDS]
 
 Shows pictures and videos from FOLDER (default ~/Pictures, or the saved folder).
 FOLDER is saved for next time, as is --interval. 2 to 3 minutes is the
@@ -249,7 +249,7 @@ default interval for pictures. Videos up to 100 MB play with sound; larger
 videos are skipped.
 
 Shortcuts:
-  Left / Right    previous / next picture (also P / N)
+  Left / Right    previous / next picture or video (also P / N)
   Delete/SUPPR/Enter  delete current media (press twice to confirm)
   Space / Esc     play / pause the timer or current video
   M               mute / unmute the current video
@@ -262,7 +262,7 @@ Shortcuts:
   q               quit
   Ctrl+Q/Ctrl+W   quit
 
-Settings: ~/.config/pic/config.json (override with $PIC_CONFIG)
+Settings: ~/.config/pics/config.json (override with $PICS_CONFIG)
 ";
 
 /// `None` means `--help` was asked for and no window should open.
