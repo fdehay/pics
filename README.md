@@ -1,123 +1,136 @@
 # pic
 
-A small Omarchy-themed picture and video slideshow: one window, one folder, a new
-picture or film every couple of minutes, and a couple of keys to nudge it along.
+<p align="center">
+  <img src="share/pic.svg" width="72" alt="pic icon" />
+</p>
 
-## What it does
+**A tiny, keyboard-first picture and video slideshow for Omarchy.**
 
-- Shows pictures and videos from a local folder, one at a time, letterboxed
-  (fit) or filling the window (cover). Videos play with their original sound;
-  the speaker button (or **M**) mutes and unmutes them.
-- Changes picture every 2½ minutes by default (`--interval` or `+`/`-` changes
-  it: 30s, 1m, 2m, 3m, 5m, 10m; any 5–3600 s value is accepted on the command
-  line and in the config file).
-- **‹** / **›** in the footer, and the edge arrows with **F1**, step through
-  the folder; the slideshow wraps around at both ends. Scroll the mouse wheel
-  over the picture to go previous (up) or next (down).
-- **Space** or **Esc** pauses or resumes the timer or the current video;
-  stepping by hand still works while paused.
-- **Subfolders** in the footer, or **R**, includes or excludes nested folders
-  and rescans immediately. The choice is saved in the config.
-- **Delete (SUPPR)** or **Enter** opens a centered confirmation dialog before
-  deleting the current picture or video; press either key again or click
-  **Delete** to confirm.
-  **Cancel**, clicking outside, Escape, navigation, or a five-second timeout
-  dismisses the dialog.
-- **F** toggles fit/cover, **H** hides every bit of chrome for a bare picture,
-  **q** quits.
-- Remembers the folder, interval, play state and the last picture shown, and
-  resumes there next time.
-- Follows the active Omarchy palette live (it watches the same theme files as
-  `todos`), and picks up added or removed pictures without a restart.
-- Works on PNG, JPEG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM and TGA files
-  (whatever the `image` crate was built with), plus MP4, MOV, M4V, WebM, MKV,
-  3GP, MPG and MPEG videos through mpv/FFmpeg. Videos larger than 100 MB are skipped.
+`pic` shows a local folder in one lightweight [Slint](https://slint.dev/) window.
+Images advance on a configurable timer; videos play with their original sound and
+advance when they finish. Everything stays on your machine—no uploads, accounts,
+or cloud services.
 
-Media are scanned in natural order (`pic1.png`, `pic2.png`, …, `pic10.png`),
-skipping hidden files, unsupported file types, and videos over 100 MB. Settings
-live in `~/.config/pic/config.json` (override with `$PIC_CONFIG`). A second
-instance refuses to start while one is running.
+## Features
 
-## Build and test
+- **Pictures and videos** in natural order, with optional subfolder scanning.
+- **Keyboard and mouse control**: arrows, mouse wheel, play/pause, fit/cover,
+  interval controls, and a distraction-free chrome toggle.
+- **Video with sound** through mpv and FFmpeg, with a speaker button and **M**
+  mute shortcut.
+- **Confirmed deletion**: **Delete/SUPPR** or **Enter** opens a popup; press again
+  to confirm, or cancel safely.
+- **Omarchy theme support**: follows the active palette and updates live.
+- **Saved settings**: folder, interval, play state, recursive scanning, and the
+  last shown item are restored on launch.
+- **Protections**: hidden files and unsupported files are skipped, videos over
+  **100 MB** are excluded, and a second instance is refused while one is running.
 
-Rust 1.95 or newer is required.
+## Quick start
+
+Requirements: Rust 1.95 or newer. Video playback also requires `mpv`,
+`ffprobe`, and `ffmpeg` on `PATH`.
 
 ```sh
 ./bin/build
-./bin/test
+./target/release/pic ~/Pictures
 ```
 
-Or run directly (the `--offline` flag is only needed when there is no network
-for cargo):
+Or run directly with Cargo:
 
 ```sh
-cargo run --release --offline -- ~/Pictures
+cargo run --release -- ~/Pictures
 ```
 
-The test suite covers settings round trips and clamping, natural-order
-scanning, stepping/wrapping, the timer and pause, interval cycling, rescanning
-after folder changes, photo decoding, argument parsing, and the real Slint
-window callbacks and keyboard shortcuts using the headless testing backend.
+Useful options:
+
+```sh
+pic                      # saved folder, or ~/Pictures initially
+pic ~/Pictures/wallpapers
+pic --interval 180       # three minutes between pictures
+```
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| **Left / Right** or **P / N** | Previous / next picture or video |
+| **Mouse wheel over media** | Wheel up: previous; wheel down: next |
+| **Space / Esc** | Play or pause the timer or current video |
+| **M** | Mute / unmute the current video |
+| **R** | Include / exclude subfolders and rescan |
+| **Delete / SUPPR / Enter**, twice | Open and confirm deletion |
+| **F** | Fit (letterbox) ↔ cover (crop) |
+| **+ / =** | Longer picture interval |
+| **- / _** | Shorter picture interval |
+| **F1** | Show the caption strip and edge arrows |
+| **H** | Hide / show the window chrome |
+| **q**, **Ctrl+Q**, or **Ctrl+W** | Quit |
+
+When the delete popup is open, **Esc** cancels it instead of toggling playback.
+
+## Supported media
+
+- **Images:** PNG, JPEG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA, and other
+  formats supported by the Rust `image` crate.
+- **Videos:** MP4, MOV, M4V, WebM, MKV, 3GP, MPG, and MPEG through mpv/FFmpeg.
+- Videos larger than **100 MB** are skipped during scanning. Video frames are
+  bounded to 1280×720 to keep temporary storage reasonable.
+
+## Configuration
+
+Settings are stored in `~/.config/pic/config.json` (override with `PIC_CONFIG`):
+
+```json
+{
+  "folder": "/home/you/Pictures",
+  "interval_secs": 150,
+  "autoplay": true,
+  "recursive": false,
+  "last": "Screenshot.png"
+}
+```
+
+- `interval_secs` defaults to **150 seconds** and is clamped to 5–3600 seconds.
+- `recursive` can also be toggled with the **Subfolders** button or **R**.
+- `last` is relative to the selected folder.
+- `PIC_MPV_AO=null` can be used for headless video testing without an audio
+  device; normal launches use the system audio output.
 
 ## Install on Omarchy
 
-From this directory on the Omarchy machine:
+From this directory:
 
 ```sh
 ./bin/install
 ```
 
-This installs the release binary, desktop entry and icon under `~/.local`;
-`pic` then shows up in the app launcher (`Graphics`/`Photography`).
+This installs the release binary, desktop entry, and icon under `~/.local`, so
+`pic` appears in the app launcher under **Graphics / Photography**.
 
-To also start `pic` at login:
+To start it at login as well:
 
 ```sh
 ./bin/install --autostart
 ```
 
-Same guarded edit as `todos`: the hybrid autostart file is backed up, one
-`o.launch_on_start` line is added if it is not already there, and the file is
-restored if Hyprland validation fails.
+The autostart edit is guarded: it creates a backup and restores the previous
+configuration if Hyprland validation fails.
 
-## Usage
+## Development
 
 ```sh
-pic                      # saved folder, or ~/Pictures the first time
-pic ~/Pictures/wallpapers
-pic --interval 180       # 3 minutes
+./bin/check    # formatting, Clippy, and tests
+./bin/build    # optimized release binary
 ```
 
-## Shortcuts
+The test suite covers settings, natural-order and recursive scanning, playback
+timing, image decoding, video metadata and frame selection, deletion, keyboard
+shortcuts, and the real Slint window using a headless testing backend.
 
-| Key | Action |
-| --- | --- |
-| Left / Right (P / N) | previous / next picture or video |
-| Mouse wheel over picture | wheel up: previous; wheel down: next |
-| Delete / SUPPR / Enter, twice | open/confirm deletion in the centered dialog |
-| Space / Esc | play / pause the timer or current video |
-| R | include / exclude subfolders |
-| M (video only) | mute / unmute video sound |
-| F | fit (letterbox) ↔ cover (crop) |
-| + / = | longer interval (cycles 30s → 1m → 2m → 3m → 5m → 10m) |
-| - / _ | shorter interval (cycles back) |
-| F1 | caption strip at the bottom, with the edge arrows |
-| H | hide / show the header, footer and edge arrows |
-| q (also Ctrl+Q / Ctrl+W) | quit |
+More details are in [docs/DESIGN.md](docs/DESIGN.md),
+[docs/OMARCHY.md](docs/OMARCHY.md), and [docs/TESTING.md](docs/TESTING.md).
 
-## Layout
+## License
 
-- `src/ui.slint` — the window: header (name, folder, position), media stage,
-  footer bar (play, prev, next, mute for videos, interval, progress,
-  subfolders, fit, caption strip toggle) and the keyboard surface.
-- `src/main.rs` — the Slint window, callbacks, theme and folder watchers, the
-  decode worker and the 50 ms timer.
-- `src/playback.rs` — slideshow position/timer/settings logic and CLI parsing.
-- `src/decode.rs` — decode a picture file into plain RGBA pixels off the UI
-  thread.
-- `src/library.rs` — folder scanning, media formats, size filtering and natural ordering.
-- `src/video.rs` — ffprobe inspection and synchronized mpv frame/audio playback.
-- `src/config.rs` — config file model, defaults and atomic writes.
-- `src/theme.rs` — Omarchy `colors.toml` palette loader (shared with `todos`).
-
-More notes in `docs/DESIGN.md`, `docs/OMARCHY.md` and `docs/TESTING.md`.
+MIT — see [LICENSE](LICENSE).
