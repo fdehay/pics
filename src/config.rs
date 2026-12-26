@@ -1,0 +1,135 @@
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Seconds between automatic picture changes.
+pub const MIN_INTERVAL: u32 = 5;
+pub const MAX_INTERVAL: u32 = 3600;
+pub const DEFAULT_INTERVAL: u32 = 150;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Folder that is displayed. `None` uses the default pictures folder.
+    pub folder: Option<PathBuf>,
+    /// Seconds between automatic changes.
+    pub interval_secs: u32,
+    /// Whether the timer advances the picture.
+    pub autoplay: bool,
+    /// Whether sub-folders are scanned too.
+    pub recursive: bool,
+    /// Last picture shown, as a file name relative to the folder.
+    pub last: Option<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            interval_secs: DEFAULT_INTERVAL,
+            autoplay: true,
+            recursive: false,
+            last: None,
+        }
+    }
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Self {
+        let Ok(source) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
+        let mut config: Self = serde_json::from_str(&source).unwrap_or_default();
+        config.interval_secs = config.interval_secs.clamp(MIN_INTERVAL, MAX_INTERVAL);
+        config
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let temporary = path.with_extension("json.tmp");
+        let body = serde_json::to_vec_pretty(self)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        std::fs::write(&temporary, body)?;
+        std::fs::rename(&temporary, path)
+    }
+
+    pub fn folder(&self) -> PathBuf {
+        self.folder.clone().unwrap_or_else(default_pictures_dir)
+    }
+}
+
+pub fn data_dir() -> PathBuf {
+    if let Some(value) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+        PathBuf::from(value)
+    } else {
+        home_dir().join(".local/share")
+    }
+}
+
+pub fn config_dir() -> PathBuf {
+    if let Some(value) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
+        PathBuf::from(value)
+    } else {
+        home_dir().join(".config")
+    }
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Where pictures come from unless a folder is chosen and remembered.
+pub fn default_pictures_dir() -> PathBuf {
+    home_dir().join("Pictures")
+}
+
+pub fn config_path() -> PathBuf {
+    if let Some(value) = std::env::var_os("PIC_CONFIG").filter(|value| !value.is_empty()) {
+        return PathBuf::from(value);
+    }
+    config_dir().join("pic/config.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_sleep_two_and_a_half_minutes() {
+        let config = Config::default();
+        assert_eq!(config.interval_secs, 150);
+        assert!(config.autoplay);
+        assert!(!config.recursive);
+        assert!(config.last.is_none());
+    }
+
+    #[test]
+    fn loads_with_clamping_and_roundtrip() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("nested/config.json");
+        let config = Config {
+            folder: Some("/tmp/pics".into()),
+            interval_secs: 180,
+            autoplay: false,
+            recursive: true,
+            last: Some("a.jpg".into()),
+        };
+        config.save(&path).unwrap();
+        assert_eq!(Config::load(&path), config);
+
+        std::fs::write(&path, r#"{"interval_secs": 1}"#).unwrap();
+        let clamped = Config::load(&path);
+        assert_eq!(clamped.interval_secs, MIN_INTERVAL);
+        assert!(clamped.folder.is_none());
+
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(Config::load(&path), Config::default());
+        assert_eq!(
+            Config::load(&directory.path().join("missing.json")),
+            Config::default()
+        );
+    }
+}

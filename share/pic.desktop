@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=pic
+Comment=Small Omarchy-themed picture slideshow
+Exec=pic
+Icon=pic
+Terminal=false
+Categories=Graphics;Photography;
+Keywords=pictures;photos;slideshow;gallery;memories;
+StartupNotify=true
+StartupWMClass=pic

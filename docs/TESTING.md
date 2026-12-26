@@ -1,0 +1,87 @@
+# Testing and verification
+
+## Automated tests
+
+Run:
+
+```sh
+./bin/test
+```
+
+or `./bin/check`, which also runs `cargo fmt --check` and
+`cargo clippy --all-targets -D warnings`.
+
+The suite currently covers:
+
+- Config defaults (150 s, 2½ minutes, autoplay on, not recursive), JSON round
+  trips, clamping of out-of-range intervals, malformed JSON, and the override
+  path.
+- Natural-order folder scanning, hidden-file and non-media skipping, phone
+  video formats, the 100 MB video limit, top-level-only unless recursive,
+  nested-media rescanning through the Subfolders toggle, and missing folders.
+- Omarchy palette parsing, quoted/bare/commented values, light/dark
+  detection and fallbacks (same tests as `todos`).
+- Stepping forward/back and wrapping, single-picture no-ops.
+- The timer: 150 s until the first change, progress reset, pause holding the
+  picture and zeroing the progress, single picture not looping.
+- Interval cycling in both directions (`+`/`-`) and `mmss` formatting.
+- Saving and resuming the same picture and interval; rescan staying on the
+  current picture or clamping when it is deleted.
+- Deleting the current picture only after a second Delete/SUPPR press, including
+  the centered confirmation dialog, Cancel/Escape, and cancellation when
+  navigating away.
+- Empty folders: `0 / 0`, "No pictures or videos in …" caption, `· empty`
+  folder text.
+- CLI parsing: folder, `--interval`/`-i`, `--help`, bounds, unknown options.
+- PNG decoding to RGBA and error messages that name the broken file.
+- The real Slint window (headless testing backend): button callbacks move
+  between pictures and save the config; play, interval cycling, fit, hints and
+  veil callbacks; keyboard shortcuts (`Right`, `Left`, `Space`, `F1`) after
+  startup focus; Escape toggles playback without quitting; both Super keys
+  ignored without quitting; Ctrl+Q/Ctrl+W quit
+  with letter and control-character event forms; mouse-wheel navigation in both
+  directions; the empty-folder caption; and the video mute callback.
+- ffprobe stream parsing and newest-frame selection, including ignoring
+  non-frame files.
+
+## Video manual checks
+
+Generate a small phone-like MP4 with an audio track, then run `pic` against a
+folder containing it and an image. The video should show frames, play sound by
+default, and advance to the image when it ends. The speaker button and **M**
+toggle mpv's `mute` property; **Space** or **Esc** toggles `pause`. A file larger than
+100 MB is absent from the folder scan.
+
+For a headless audio-device test, set `PIC_MPV_AO=null`; this disables mpv's
+audio output without changing the video path. The live verification on this
+machine confirmed MP4 frame output, mute state changes, default audio startup,
+and advancement from `a.mp4` to `b.png`.
+
+## Manual checks in the live session
+
+With `WAYLAND_DISPLAY=wayland-1` and the session active:
+
+```sh
+PIC_CONFIG=/tmp/opencode/pic-test/config.json ./target/release/pic --interval 300 ~/Pictures &
+hyprctl clients -j          # shows class "pic"
+grim -g "<x,y w x h>" shot.png
+wtype -k Right              # next; config.json "last" changes
+wtype -k space              # pause; "autoplay": false
+wtype -k Escape             # pauses/resumes (q quits; also Ctrl+Q/Ctrl+W)
+```
+
+Notes from the live run:
+
+- Keys go through `wtype`'s virtual keyboard. Plain and named keys (`Right`,
+`Left`, `Space`, `F1`, `f`, `h`, `+`, `=`, `q`, `Escape`) worked. With a held
+modifier (`wtype -M ctrl -k w`) the letter arrived with all modifier flags
+false. That ambiguous form cannot safely implement Ctrl+W because Slint uses
+the same `\u{17}` code for Super; use a physical keyboard to test Ctrl+W, or
+quit with `q`. Headless tests cover Ctrl+Q/Ctrl+W with explicit Ctrl
+modifier state and verify that Super alone does not quit. Escape is covered by
+the headless playback test and does not quit.
+- The window is tiled by Hyprland; at a narrow width (558 px) the header,
+  picture and footer still fit.
+- `grim` writes at the compositor's scale (1.25 here); screenshots were
+  checked by sampling pixels (background, bar, accent, caption strip, edge
+  arrows) rather than by eye.
