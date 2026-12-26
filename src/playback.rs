@@ -1,0 +1,518 @@
+//! Slideshow position, timer and settings logic, independent of any window.
+//! `main.rs` wires these to the Slint window; tests exercise them directly.
+
+use crate::config::{self, Config, MAX_INTERVAL, MIN_INTERVAL};
+use crate::library;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Interval choices the `+` / `-` keys and the interval button cycle through.
+pub const INTERVALS: &[u32] = &[30, 60, 120, 180, 300, 600];
+
+/// A running slideshow: the folder, the ordered pictures, and the position.
+pub struct Slideshow {
+    pub config_path: PathBuf,
+    pub folder: PathBuf,
+    pub slides: Vec<String>,
+    pub index: usize,
+    /// Seconds until the next automatic change are accumulated by `tick`.
+    pub elapsed: Duration,
+    pub playing: bool,
+    /// Saved `Config` mirror: folder choice, interval, recursion, last slide.
+    pub config: Config,
+}
+
+impl Slideshow {
+    /// Resume from saved settings: same folder, same picture, same interval.
+    pub fn load(config_path: PathBuf, overrides: Options) -> Self {
+        let mut config = Config::load(&config_path);
+        if let Some(folder) = overrides.folder {
+            config.folder = Some(folder);
+        }
+        if let Some(interval) = overrides.interval {
+            config.interval_secs = interval.clamp(MIN_INTERVAL, MAX_INTERVAL);
+        }
+        let folder = config.folder();
+        let slides = library::scan(&folder, config.recursive);
+        let index = config
+            .last
+            .as_ref()
+            .and_then(|last| slides.iter().position(|slide| slide == last))
+            .unwrap_or(0);
+        Self {
+            config_path,
+            folder,
+            slides,
+            index,
+            elapsed: Duration::ZERO,
+            playing: config.autoplay,
+            config,
+        }
+    }
+
+    /// Where `load` would start for this config, without touching the disk.
+    pub fn starting_index(slides: &[String], last: Option<&str>) -> usize {
+        last.and_then(|last| slides.iter().position(|slide| slide == last))
+            .unwrap_or(0)
+    }
+
+    pub fn current(&self) -> Option<&str> {
+        self.slides.get(self.index).map(String::as_str)
+    }
+
+    pub fn current_path(&self) -> Option<PathBuf> {
+        self.current().map(|relative| self.folder.join(relative))
+    }
+
+    /// Delete the current picture from disk and remove it from the slideshow.
+    /// The next picture takes its place, or the previous one when deleting the
+    /// last picture. Returns false when there is no current picture.
+    pub fn delete_current(&mut self) -> Result<bool, String> {
+        let Some(relative) = self.current().map(str::to_string) else {
+            return Ok(false);
+        };
+        let path = self.folder.join(&relative);
+        std::fs::remove_file(&path)
+            .map_err(|error| format!("Could not delete {}: {error}", path.display()))?;
+
+        self.slides.remove(self.index);
+        if self.slides.is_empty() {
+            self.index = 0;
+        } else if self.index >= self.slides.len() {
+            self.index = self.slides.len() - 1;
+        }
+        self.elapsed = Duration::ZERO;
+        Ok(true)
+    }
+
+    /// Advance (positive) or go back (negative), wrapping around. Returns
+    /// false when there is nothing to move to.
+    pub fn step(&mut self, direction: i32) -> bool {
+        let count = self.slides.len();
+        if count < 2 {
+            return false;
+        }
+        if direction < 0 {
+            self.index = if self.index == 0 {
+                count - 1
+            } else {
+                self.index - 1
+            };
+        } else {
+            self.index = (self.index + 1) % count;
+        }
+        self.elapsed = Duration::ZERO;
+        true
+    }
+
+    /// Pause/resume; saved so the next launch remembers it.
+    pub fn toggle_play(&mut self) {
+        self.playing = !self.playing;
+        self.config.autoplay = self.playing;
+        self.elapsed = Duration::ZERO;
+    }
+
+    /// Include or exclude subfolders and rescan immediately.
+    pub fn toggle_recursive(&mut self) {
+        self.config.recursive = !self.config.recursive;
+        self.rescan();
+        self.elapsed = Duration::ZERO;
+    }
+
+    /// Next interval choice after the current one, wrapping to the shortest.
+    pub fn cycle_interval(&mut self) {
+        let current = self.config.interval_secs;
+        self.config.interval_secs = INTERVALS
+            .iter()
+            .copied()
+            .find(|candidate| *candidate > current)
+            .unwrap_or(INTERVALS[0]);
+        self.elapsed = Duration::ZERO;
+    }
+
+    /// Previous interval choice before the current one, wrapping to the longest.
+    pub fn shorten_interval(&mut self) {
+        let current = self.config.interval_secs;
+        self.config.interval_secs = INTERVALS
+            .iter()
+            .copied()
+            .rev()
+            .find(|candidate| *candidate < current)
+            .unwrap_or(*INTERVALS.last().unwrap());
+        self.elapsed = Duration::ZERO;
+    }
+
+    /// Progress of the current interval, 0..=1 (0 while paused).
+    pub fn progress(&self) -> f32 {
+        if !self.playing {
+            return 0.0;
+        }
+        let total = self.config.interval_secs.max(1) as f32;
+        (self.elapsed.as_secs_f32() / total).clamp(0.0, 1.0)
+    }
+
+    /// Advance the timer by one tick. When the interval is up the slide
+    /// changes (returns true). Paused or single-picture slideshows stay put.
+    pub fn tick(&mut self, delta: Duration) -> bool {
+        if !self.playing {
+            return false;
+        }
+        let due = Duration::from_secs(u64::from(self.config.interval_secs.max(1)));
+        if self.elapsed < due {
+            self.elapsed += delta;
+        }
+        if self.elapsed >= due {
+            if self.step(1) {
+                true
+            } else {
+                self.elapsed = due;
+                false
+            }
+        } else {
+            false
+        }
+    }
+
+    /// Re-scan the folder after it changed on disk, staying on the current
+    /// picture when it still exists. Returns true when the current picture
+    /// changed (so the caller should redraw and re-decode it).
+    pub fn rescan(&mut self) -> bool {
+        let before = self.current().map(str::to_string);
+        self.slides = library::scan(&self.folder, self.config.recursive);
+        self.index = match before
+            .as_ref()
+            .and_then(|name| self.slides.iter().position(|slide| slide == name))
+        {
+            Some(index) => index,
+            None => self.index.min(self.slides.len().saturating_sub(1)),
+        };
+        self.current().map(str::to_string) != before
+    }
+
+    /// Settings worth writing to disk: `last` follows the shown picture.
+    pub fn save(&mut self) -> Result<(), String> {
+        self.config.last = self.current().map(str::to_string);
+        self.config
+            .save(&self.config_path)
+            .map_err(|error| format!("Could not save settings: {error}"))
+    }
+
+    pub fn caption(&self) -> String {
+        match self.current() {
+            Some(name) => name.to_string(),
+            None => format!("No pictures or videos in {}", self.folder.display()),
+        }
+    }
+
+    pub fn folder_text(&self) -> String {
+        let shown = self
+            .folder
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.folder.display().to_string());
+        if self.slides.is_empty() {
+            format!("{shown} · empty")
+        } else {
+            shown
+        }
+    }
+
+    pub fn position_text(&self) -> String {
+        if self.slides.is_empty() {
+            "0 / 0".into()
+        } else {
+            format!("{} / {}", self.index + 1, self.slides.len())
+        }
+    }
+}
+
+/// Command-line folder/interval overrides for `Slideshow::load`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    pub folder: Option<PathBuf>,
+    pub interval: Option<u32>,
+}
+
+/// `150` → `"2:30"` for the interval button.
+pub fn mmss(secs: u32) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+pub const HELP: &str = "\
+pic — a slideshow for an Omarchy desktop
+
+Usage: pic [FOLDER] [--interval SECONDS]
+
+Shows pictures and videos from FOLDER (default ~/Pictures, or the saved folder).
+FOLDER is saved for next time, as is --interval. 2 to 3 minutes is the
+default interval for pictures. Videos up to 100 MB play with sound; larger
+videos are skipped.
+
+Shortcuts:
+  Left / Right    previous / next picture (also P / N)
+  Delete/SUPPR/Enter  delete current media (press twice to confirm)
+  Space / Esc     play / pause the timer or current video
+  M               mute / unmute the current video
+  R               include / exclude subfolders
+  F               fit (letterbox) or cover (crop) the window
+  + / =           longer interval (30s, 1m, 2m, 3m, 5m, 10m)
+  - / _           shorter interval
+  F1              caption strip with edge arrows
+  H               hide or show all controls
+  q               quit
+  Ctrl+Q/Ctrl+W   quit
+
+Settings: ~/.config/pic/config.json (override with $PIC_CONFIG)
+";
+
+/// `None` means `--help` was asked for and no window should open.
+pub fn parse_args<I: IntoIterator<Item = String>>(arguments: I) -> Result<Option<Options>, String> {
+    let mut options = Options::default();
+    let mut arguments = arguments.into_iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--help" | "-h" => {
+                print!("{HELP}");
+                return Ok(None);
+            }
+            "--interval" | "-i" => {
+                let Some(value) = arguments.next() else {
+                    return Err("--interval needs a number of seconds".into());
+                };
+                options.interval = Some(parse_interval(&value)?);
+            }
+            other if other.starts_with('-') => return Err(format!("Unknown option: {other}")),
+            other if options.folder.is_none() => options.folder = Some(PathBuf::from(other)),
+            other => return Err(format!("Only one folder can be given: {other}")),
+        }
+    }
+    Ok(Some(options))
+}
+
+pub fn parse_interval(value: &str) -> Result<u32, String> {
+    let seconds: u32 = value
+        .parse()
+        .map_err(|_| format!("Not a number of seconds: {value}"))?;
+    if !(MIN_INTERVAL..=MAX_INTERVAL).contains(&seconds) {
+        return Err(format!(
+            "Interval must be {MIN_INTERVAL}..={MAX_INTERVAL} seconds"
+        ));
+    }
+    Ok(seconds)
+}
+
+/// Where the default pictures folder lives.
+pub fn default_folder() -> PathBuf {
+    config::default_pictures_dir()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::Path;
+
+    fn slideshow_in(folder: &Path) -> Slideshow {
+        let config_path = folder.join("config.json");
+        Slideshow::load(
+            config_path,
+            Options {
+                folder: Some(folder.to_path_buf()),
+                interval: Some(150),
+            },
+        )
+    }
+
+    #[test]
+    fn steps_forward_and_back_with_wraparound() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["a.png", "b.png", "c.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        assert_eq!(show.slides, vec!["a.png", "b.png", "c.png"]);
+        assert_eq!(show.current(), Some("a.png"));
+        assert_eq!(show.position_text(), "1 / 3");
+
+        assert!(show.step(1));
+        assert_eq!(show.current(), Some("b.png"));
+        assert!(show.step(1));
+        assert_eq!(show.current(), Some("c.png"));
+        assert!(show.step(1));
+        assert_eq!(show.current(), Some("a.png"));
+        assert!(show.step(-1));
+        assert_eq!(show.current(), Some("c.png"));
+        assert_eq!(show.progress(), 0.0);
+    }
+
+    #[test]
+    fn timer_advances_and_pause_holds() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["1.png", "2.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        assert!(show.playing);
+        assert!(!show.tick(Duration::from_secs(149)));
+        assert_eq!(show.current(), Some("1.png"));
+        assert!(show.tick(Duration::from_secs(1)));
+        assert_eq!(show.current(), Some("2.png"));
+        assert_eq!(show.progress(), 0.0);
+
+        show.toggle_play();
+        assert!(!show.playing);
+        assert!(!show.tick(Duration::from_secs(200)));
+        assert_eq!(show.current(), Some("2.png"));
+        assert_eq!(show.progress(), 0.0);
+    }
+
+    #[test]
+    fn single_picture_does_not_loop_or_overflow() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("only.png"), b"").unwrap();
+        let mut show = slideshow_in(directory.path());
+        assert!(!show.step(1));
+        assert!(!show.step(-1));
+        assert!(!show.tick(Duration::from_secs(200)));
+        assert_eq!(show.progress(), 1.0);
+    }
+
+    #[test]
+    fn interval_cycles_both_directions() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut show = slideshow_in(directory.path());
+        assert_eq!(show.config.interval_secs, 150);
+        show.cycle_interval();
+        assert_eq!(show.config.interval_secs, 180);
+        show.cycle_interval();
+        assert_eq!(show.config.interval_secs, 300);
+        show.shorten_interval();
+        assert_eq!(show.config.interval_secs, 180);
+        assert_eq!(mmss(180), "3:00");
+        assert_eq!(mmss(150), "2:30");
+        assert_eq!(mmss(600), "10:00");
+    }
+
+    #[test]
+    fn resume_keeps_picture_and_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["a.png", "b.png", "c.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        show.step(1);
+        show.cycle_interval();
+        show.save().unwrap();
+
+        let resumed = Slideshow::load(directory.path().join("config.json"), Options::default());
+        assert_eq!(resumed.current(), Some("b.png"));
+        assert_eq!(resumed.config.interval_secs, 180);
+        assert_eq!(resumed.folder, directory.path());
+    }
+
+    #[test]
+    fn rescan_keeps_current_or_clamps_when_deleted() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["a.png", "b.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        show.step(1);
+        assert_eq!(show.current(), Some("b.png"));
+
+        fs::remove_file(directory.path().join("b.png")).unwrap();
+        assert!(show.rescan());
+        assert_eq!(show.current(), Some("a.png"));
+
+        fs::write(directory.path().join("aa.png"), b"").unwrap();
+        assert!(!show.rescan());
+        assert_eq!(show.slides, vec!["a.png", "aa.png"]);
+        assert_eq!(show.current(), Some("a.png"));
+    }
+
+    #[test]
+    fn recursive_toggle_rescans_nested_media() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("a.png"), b"").unwrap();
+        fs::create_dir(directory.path().join("sub")).unwrap();
+        fs::write(directory.path().join("sub/nested.mp4"), b"").unwrap();
+        let mut show = slideshow_in(directory.path());
+        assert_eq!(show.slides, vec!["a.png"]);
+
+        show.toggle_recursive();
+        assert!(show.config.recursive);
+        assert!(show.slides.iter().any(|slide| slide == "sub/nested.mp4"));
+
+        show.toggle_recursive();
+        assert!(!show.config.recursive);
+        assert_eq!(show.slides, vec!["a.png"]);
+    }
+
+    #[test]
+    fn delete_current_removes_file_and_selects_a_neighbor() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["a.png", "b.png", "c.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        show.step(1);
+        assert_eq!(show.current(), Some("b.png"));
+
+        assert!(show.delete_current().unwrap());
+        assert!(!directory.path().join("b.png").exists());
+        assert_eq!(show.slides, vec!["a.png", "c.png"]);
+        assert_eq!(show.current(), Some("c.png"));
+        assert_eq!(show.position_text(), "2 / 2");
+
+        assert!(show.delete_current().unwrap());
+        assert_eq!(show.current(), Some("a.png"));
+        assert!(show.delete_current().unwrap());
+        assert!(show.current().is_none());
+        assert_eq!(show.position_text(), "0 / 0");
+        assert!(!show.delete_current().unwrap());
+    }
+
+    #[test]
+    fn empty_folder_says_so() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut show = slideshow_in(directory.path());
+        assert!(show.current().is_none());
+        assert_eq!(show.position_text(), "0 / 0");
+        assert!(show.folder_text().contains("empty"));
+        assert!(show.caption().contains("No pictures or videos in"));
+        assert!(!show.step(1));
+    }
+
+    #[test]
+    fn parse_args_and_interval() {
+        assert_eq!(parse_args(Vec::new()).unwrap(), Some(Options::default()));
+        assert_eq!(parse_args(["--help".to_string()]).unwrap(), None);
+        let options = parse_args([
+            "/tmp/x".to_string(),
+            "--interval".to_string(),
+            "180".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(
+            options,
+            Some(Options {
+                folder: Some(PathBuf::from("/tmp/x")),
+                interval: Some(180)
+            })
+        );
+        assert_eq!(
+            parse_args(["-i".to_string(), "120".to_string()])
+                .unwrap()
+                .unwrap()
+                .interval,
+            Some(120)
+        );
+        assert!(parse_args(["--bogus".to_string()]).is_err());
+        assert!(parse_args(["--interval".to_string()]).is_err());
+        assert!(parse_args(["--interval".to_string(), "1".to_string()]).is_err());
+        assert!(parse_interval("5").is_ok());
+        assert!(parse_interval("3600").is_ok());
+        assert!(parse_interval("3601").is_err());
+        assert!(parse_interval("abc").is_err());
+    }
+}

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+autostart=false
+if [[ $# -gt 0 ]]; then
+    if [[ $# -eq 1 && $1 == "--autostart" ]]; then
+        autostart=true
+    else
+        echo "Usage: $0 [--autostart]" >&2
+        exit 2
+    fi
+fi
+
+cargo build --release --manifest-path "$root/Cargo.toml"
+install -Dm755 "$root/target/release/pic" "$HOME/.local/bin/pic"
+install -Dm644 "$root/share/pic.desktop" "$HOME/.local/share/applications/pic.desktop"
+install -Dm644 "$root/share/pic.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/pic.svg"
+
+if [[ $autostart == true ]]; then
+    autostart_file="$HOME/.config/hypr/autostart.lua"
+    mkdir -p "$(dirname -- "$autostart_file")"
+    touch "$autostart_file"
+    entry="o.launch_on_start(\"$HOME/.local/bin/pic\")"
+    if ! grep -Fq "$HOME/.local/bin/pic" "$autostart_file"; then
+        backup="$autostart_file.bak.$(date +%s)"
+        cp -- "$autostart_file" "$backup"
+        printf '\n# pic: small Omarchy-themed picture slideshow\n%s\n' "$entry" >> "$autostart_file"
+        if ! hyprctl reload || ! hyprctl configerrors; then
+            cp -- "$backup" "$autostart_file"
+            hyprctl reload || true
+            echo "Hyprland validation failed; restored $backup" >&2
+            exit 1
+        fi
+        echo "Autostart added; backup: $backup"
+    else
+        echo "pic autostart entry already exists"
+    fi
+fi
+
+echo "Installed pic in $HOME/.local"

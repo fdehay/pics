@@ -1,0 +1,136 @@
+# pic
+
+<p align="center">
+  <img src="share/pic.svg" width="72" alt="pic icon" />
+</p>
+
+**A tiny, keyboard-first picture and video slideshow for Omarchy.**
+
+`pic` shows a local folder in one lightweight [Slint](https://slint.dev/) window.
+Images advance on a configurable timer; videos play with their original sound and
+advance when they finish. Everything stays on your machine—no uploads, accounts,
+or cloud services.
+
+## Features
+
+- **Pictures and videos** in natural order, with optional subfolder scanning.
+- **Keyboard and mouse control**: arrows, mouse wheel, play/pause, fit/cover,
+  interval controls, and a distraction-free chrome toggle.
+- **Video with sound** through mpv and FFmpeg, with a speaker button and **M**
+  mute shortcut.
+- **Confirmed deletion**: **Delete/SUPPR** or **Enter** opens a popup; press again
+  to confirm, or cancel safely.
+- **Omarchy theme support**: follows the active palette and updates live.
+- **Saved settings**: folder, interval, play state, recursive scanning, and the
+  last shown item are restored on launch.
+- **Protections**: hidden files and unsupported files are skipped, videos over
+  **100 MB** are excluded, and a second instance is refused while one is running.
+
+## Quick start
+
+Requirements: Rust 1.95 or newer. Video playback also requires `mpv`,
+`ffprobe`, and `ffmpeg` on `PATH`.
+
+```sh
+./bin/build
+./target/release/pic ~/Pictures
+```
+
+Or run directly with Cargo:
+
+```sh
+cargo run --release -- ~/Pictures
+```
+
+Useful options:
+
+```sh
+pic                      # saved folder, or ~/Pictures initially
+pic ~/Pictures/wallpapers
+pic --interval 180       # three minutes between pictures
+```
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| **Left / Right** or **P / N** | Previous / next picture or video |
+| **Mouse wheel over media** | Wheel up: previous; wheel down: next |
+| **Space / Esc** | Play or pause the timer or current video |
+| **M** | Mute / unmute the current video |
+| **R** | Include / exclude subfolders and rescan |
+| **Delete / SUPPR / Enter**, twice | Open and confirm deletion |
+| **F** | Fit (letterbox) ↔ cover (crop) |
+| **+ / =** | Longer picture interval |
+| **- / _** | Shorter picture interval |
+| **F1** | Show the caption strip and edge arrows |
+| **H** | Hide / show the window chrome |
+| **q**, **Ctrl+Q**, or **Ctrl+W** | Quit |
+
+When the delete popup is open, **Esc** cancels it instead of toggling playback.
+
+## Supported media
+
+- **Images:** PNG, JPEG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA, and other
+  formats supported by the Rust `image` crate.
+- **Videos:** MP4, MOV, M4V, WebM, MKV, 3GP, MPG, and MPEG through mpv/FFmpeg.
+- Videos larger than **100 MB** are skipped during scanning. Video frames are
+  bounded to 1280×720 to keep temporary storage reasonable.
+
+## Configuration
+
+Settings are stored in `~/.config/pic/config.json` (override with `PIC_CONFIG`):
+
+```json
+{
+  "folder": "/home/you/Pictures",
+  "interval_secs": 150,
+  "autoplay": true,
+  "recursive": false,
+  "last": "Screenshot.png"
+}
+```
+
+- `interval_secs` defaults to **150 seconds** and is clamped to 5–3600 seconds.
+- `recursive` can also be toggled with the **Subfolders** button or **R**.
+- `last` is relative to the selected folder.
+- `PIC_MPV_AO=null` can be used for headless video testing without an audio
+  device; normal launches use the system audio output.
+
+## Install on Omarchy
+
+From this directory:
+
+```sh
+./bin/install
+```
+
+This installs the release binary, desktop entry, and icon under `~/.local`, so
+`pic` appears in the app launcher under **Graphics / Photography**.
+
+To start it at login as well:
+
+```sh
+./bin/install --autostart
+```
+
+The autostart edit is guarded: it creates a backup and restores the previous
+configuration if Hyprland validation fails.
+
+## Development
+
+```sh
+./bin/check    # formatting, Clippy, and tests
+./bin/build    # optimized release binary
+```
+
+The test suite covers settings, natural-order and recursive scanning, playback
+timing, image decoding, video metadata and frame selection, deletion, keyboard
+shortcuts, and the real Slint window using a headless testing backend.
+
+More details are in [docs/DESIGN.md](docs/DESIGN.md),
+[docs/OMARCHY.md](docs/OMARCHY.md), and [docs/TESTING.md](docs/TESTING.md).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

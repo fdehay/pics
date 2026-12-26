@@ -1,0 +1,148 @@
+# Design notes
+
+## Shape of the app
+
+`pic` is a Slint 1.19 window with Rust doing everything behind it. The window
+(`src/ui.slint`) has only properties and callbacks; the state lives in
+`src/playback.rs` (`Slideshow`), which has no Slint or window dependency, so
+it is easy to test.
+
+```
+library::scan(folder) ──► Slideshow { slides, index, elapsed, config }
+                               │            ▲
+              timer tick ──► step / tick     │ callbacks & keys
+                               │            │
+decode worker ── Pixels ──►  render(window, slideshow, view)
+```
+
+### The window
+
+- **Header**: the `pic` label in the theme accent, the folder name (muted,
+  elided) and `3 / 12` at the right. Videos also show a subtle `M Mute`
+  legend next to the position.
+- **Stage**: `Image` with `ImageFit.contain` (fit) or `ImageFit.cover` (cover),
+  smooth rendering. With no picture it shows the empty-folder or decode-error
+  message, or stays quiet while the first decode is in flight.
+- **Footer bar**: play/pause, previous, next, the interval (`2:30`, click to
+  cycle), the progress bar for the current interval or video, a speaker/mute
+  button for videos, the fit toggle, Subfolders toggle and the caption-strip
+  toggle. The bar uses the palette's lighter background.
+- **Caption strip**: shown with `F1` (or the `⌄` button). It carries the
+  picture name in place of the transient status line and, on the stage, the
+  two edge arrows.
+- **Hidden chrome**: `H` drops the header, footer and arrows for a bare
+  picture; pressing `H` or `F1` brings things back.
+
+The footer and header are separate `if root.show-chrome` blocks instead of
+being removed from the tree, so the focus scope never moves under the
+keyboard while the chrome is hidden. A picture-area `TouchArea` handles mouse
+wheel navigation (up = previous, down = next) without covering the edge arrows.
+
+### Keyboard focus
+
+`keys := FocusScope` covers the whole window (`focus-on-click: true`) and owns
+`key-pressed`. It is also given focus at startup from Rust (`focus_keys`):
+it walks the item tree for the accessible label `pic-keys` and calls
+`WindowInner::set_focus_item` with `FocusReason::Programmatic`, the same way
+`todos` focuses its task rows. Without that, the first keypress after launch
+would be swallowed until the window was clicked.
+
+The handler covers `Left`/`Right` and `P`/`N`, `Delete`/`SUPPR`/`Enter` (two
+presses are required to delete), `Space`/`Esc` for playback, `M` for video mute, `R`
+for subfolders, `F`, `F1`, `H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
+`Ctrl+Q`/`Ctrl+W`. Escape cancels the delete popup when it is visible; otherwise
+it toggles playback and never closes the window. Control characters `\u{11}`
+and `\u{17}` are accepted for those combos only when Ctrl is detected; `\u{17}`
+alone is Slint's Super key and is deliberately ignored. Quit hides the window
+and calls `slint::quit_event_loop`; `run()` returns and main exits.
+
+## Settings
+
+`~/.config/pic/config.json` (or `$PIC_CONFIG`):
+
+```json
+{
+  "folder": "/home/you/Pictures",
+  "interval_secs": 150,
+  "autoplay": true,
+  "recursive": false,
+  "last": "Screenshot_2026-05-17_16-30-32.png"
+}
+```
+
+- `folder: null` means the default pictures folder (`~/Pictures` or the XDG
+  pictures dir). A folder given on the command line is canonicalized so the
+  setting does not depend on the directory the next launch happens in.
+- `interval_secs` is clamped to 5–3600 on load and on the command line; the
+  default is 150 (two and a half minutes, "a couple of minutes").
+- `recursive` includes nested folders when enabled. The footer **Subfolders**
+  button and **R** toggle it, rescan immediately, and save the choice.
+- `last` is a file name relative to the folder. `resume` picks the slide with
+  that name, or the first slide if it has disappeared.
+- Saves go to `config.json.tmp` then rename, so a crash never leaves a
+  half-written file.
+
+An instance lock in `$XDG_DATA_HOME/pic/instance.lock` (flock) stops a second
+`pic` from opening a second window and fighting over `last`.
+
+## Pictures and decoding
+
+- `library::scan` keeps supported image and video extensions, skips hidden
+  entries and oversized videos, and sorts case-insensitively with digit runs
+  compared as numbers.
+- Slint's `Image` is not `Send`, so the worker thread produces plain
+  `Pixels { width, height, rgba: Vec<u8> }` (`src/decode.rs`); the UI thread
+  copies that into a `SharedPixelBuffer<Rgba8Pixel>` and makes the `Image`.
+- Only the newest request matters: the worker drains its queue to the latest
+  path before decoding, and stale results are dropped on the UI thread.
+- The folder watcher (recursive `notify`, matching `todos`' theme watcher
+  style) only raises an `AtomicBool`; the 50 ms timer turns events into a
+  rescan once the folder has been quiet for 400 ms. `rescan` stays on the
+  current picture if it still exists.
+
+## Video playback
+
+- `library::scan` includes MP4, MOV, M4V, WebM, MKV, 3GP, MPG and MPEG in
+  addition to images. `MAX_VIDEO_BYTES` is 100 MB; larger videos are omitted
+  during the scan, so they never reach the player.
+- `video::Player` uses ffprobe to inspect the streams, then starts one mpv
+  process with `--vo=image`. mpv writes bounded 1280×720 JPEG frames into a
+  temporary directory while playing the original audio stream. This keeps
+  audio and video in the same playback clock.
+- The UI polls the newest frame and decodes it through the existing pixel
+  pipeline. mpv's IPC socket handles pause and mute; dropping the player kills
+  mpv and removes its temporary files. Natural video completion advances the
+  slideshow instead of using the picture interval timer.
+- `PIC_MPV_AO` can override mpv's audio output for headless testing (for
+  example, `PIC_MPV_AO=null`). Normal launches use the system default.
+
+## Theme
+
+`theme.rs` is the same Omarchy palette loader as `todos`: it reads
+`~/.local/state/omarchy/current/theme/colors.toml` (with `light.mode` to
+pick the dark or light fallbacks), and `watch_theme` watches the three
+directories that change on a theme switch. The palette is applied to the
+`theme-*` properties once at startup and again whenever a relevant file
+changes, using `as_weak().upgrade_in_event_loop` (the watcher thread cannot
+touch Slint directly).
+
+## Things that did not work / gotchas
+
+- `horizontal-stretch: 1` + `overflow: elide` on a bare `Text` inside the
+  header collapsed the folder name to zero width. Wrapping it in a
+  `horizontal-stretch: 1; min-width: 1px` `Rectangle` with a full-size `Text`
+  fixed it.
+- `accessible-label` needs an `accessible-role`; a `FocusScope` uses
+  `button` (the value names are `button`, `list-item`, …, not `listitem`).
+- Slint's `KeyboardModifiers` are `control`, `meta`, `shift`, `alt`. On Wayland
+  Super arrives as `meta` and Ctrl as `control`. Under a virtual keyboard
+  such as wtype's, modifier bits were not reported to Slint (the letter came
+  through with every modifier false). Ctrl+W sent without modifier bits is
+  indistinguishable from the Super key itself (`\u{17}`), so the app no longer
+  treats that ambiguous sequence as quit; plain `q` still quits and `Esc`
+  toggles playback.
+- `window.set_interval_secs` does not exist: Slint only generates setters for
+  properties declared in the `.slint` file, so the formatted `interval-text`
+  lives in the UI file instead of an integer property.
+- `Image::load_from_path` / `ImageRendering` only accepts `smooth` among the
+  renderings we tried (`high-quality` is not a valid value).
