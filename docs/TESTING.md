@@ -39,7 +39,7 @@ The suite currently covers:
   between pictures and save the config; play, interval cycling, fit, hints and
   veil callbacks; keyboard shortcuts (`Right`, `Left`, `Space`, `F1`) after
   startup focus; **S** toggles subfolders; **R** rotates a real PNG into a new
-  copy, preserves the original, activates the copy, and saves `last`; the bottom
+  copy, preserves the original, activates the copy, and saves `last`; the top
   filename follows navigation; Escape toggles playback without quitting; both
   Super keys ignored without quitting; Ctrl+Q/Ctrl+W quit
   with letter and control-character event forms; mouse-wheel navigation in both

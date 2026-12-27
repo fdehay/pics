@@ -72,8 +72,7 @@ pics --interval 180       # three minutes between pictures
 When the delete popup is open, **Esc** cancels it instead of toggling playback.
 Rotation creates `name.rotated.png` (or `name.rotated-2.png`, etc.) beside the
 original and makes the copy active; the original is never overwritten. Videos
-cannot be rotated. The current filename is always shown centered at the bottom
-of the window.
+cannot be rotated. The current filename is shown centered in the top header line.
 
 ## Supported media
 

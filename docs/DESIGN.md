@@ -113,8 +113,8 @@ legacy `PIC_CONFIG`) override prevents migration.
   PNG beside it (`name.rotated.png`, then `name.rotated-2.png`, and so on). The
   original is preserved and the new copy becomes the active slide.
 - Rotation uses the normal decoder, including HEIC/HEIF, and refuses videos.
-- The current filename has a dedicated bottom-centered bar in the window, so it
-  remains visible when **H** hides the controls.
+- The current filename is centered in the top header line; no separate bottom
+  filename bar is used.
 
 ## Video playback
 
