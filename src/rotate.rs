@@ -38,7 +38,9 @@ fn overwrite_in_place(
     if let Ok(permissions) = std::fs::metadata(path).map(|metadata| metadata.permissions()) {
         let _ = std::fs::set_permissions(temporary.path(), permissions);
     }
-    rotated
+    // DynamicImage performs the color conversion required by encoders such as
+    // JPEG, which does not accept the RGBA buffer directly.
+    image::DynamicImage::ImageRgba8(rotated.clone())
         .save_with_format(temporary.path(), format)
         .map_err(|error| format!("Could not encode {}: {error}", path.display()))?;
     std::fs::rename(temporary.path(), path)
@@ -108,6 +110,21 @@ mod tests {
         let pixels = crate::decode::decode(&original).unwrap();
         assert_eq!((pixels.width, pixels.height), (1, 2));
         assert_eq!(pixels.rgba, vec![255, 0, 0, 255, 0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn jpeg_rotation_overwrites_the_original() {
+        let directory = tempfile::tempdir().unwrap();
+        let original = directory.path().join("picture.jpg");
+        image::DynamicImage::ImageRgba8(test_image())
+            .save_with_format(&original, image::ImageFormat::Jpeg)
+            .unwrap();
+
+        let rotated = rotate_image(&original).unwrap();
+        assert_eq!(rotated, original);
+        assert!(!directory.path().join("picture.rotated.png").exists());
+        let pixels = crate::decode::decode(&original).unwrap();
+        assert_eq!((pixels.width, pixels.height), (1, 2));
     }
 
     #[test]
