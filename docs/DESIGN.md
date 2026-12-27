@@ -117,10 +117,13 @@ legacy `PIC_CONFIG`) override prevents migration.
 
 ## Rotation and filename
 
-- **R** rotates the current still picture 90 degrees clockwise and writes a new
-  PNG beside it (`name.rotated.png`, then `name.rotated-2.png`, and so on). The
-  original is preserved and the new copy becomes the active slide.
-- Rotation uses the normal decoder, including HEIC/HEIF, and refuses videos.
+- **R** rotates the current still picture 90 degrees clockwise. Supported image
+  formats are written to a temporary file and atomically renamed over the
+  original. HEIC/HEIF and other formats without a safe encoder get a new PNG
+  beside it (`name.rotated.png`, then `name.rotated-2.png`, and so on).
+- Rotation uses the normal decoder, including HEIC/HEIF, and refuses videos. A
+  failed overwrite leaves the original untouched; the resulting image becomes
+  the active slide.
 - The current filename is centered in the top header line; no separate bottom
   filename bar is used.
 

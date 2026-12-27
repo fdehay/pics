@@ -85,7 +85,7 @@ impl Slideshow {
         Ok(true)
     }
 
-    /// Rotate the current still picture into a new file and make that copy active.
+    /// Rotate the current still picture, overwriting when possible and making the result active.
     pub fn rotate_current(&mut self) -> Result<PathBuf, String> {
         let path = self
             .current_path()
@@ -334,7 +334,7 @@ Shortcuts:
   Space / Esc     play / pause the timer or current video
   M               mute / unmute the current video
   S               include / exclude subfolders
-  R               rotate current picture +90 into a new PNG
+  R               rotate current picture +90 (overwrite when possible)
   F               fit (letterbox) or cover (crop) the window
   + / =           longer interval (30s, 1m, 2m, 3m, 5m, 10m)
   - / _           shorter interval

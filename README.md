@@ -16,7 +16,7 @@ or cloud services.
 - **Pictures and videos** in natural order, with optional subfolder scanning.
 - **Keyboard and mouse control**: arrows, mouse wheel, play/pause, fit/cover,
   interval controls, and a distraction-free chrome toggle.
-- **Image rotation**: **R** saves a 90° rotated PNG copy without replacing the original.
+- **Image rotation**: **R** rotates 90° and overwrites when possible, otherwise saves a PNG copy.
 - **Video with sound** through mpv and FFmpeg, with a speaker button and **M**
   mute shortcut.
 - **Confirmed deletion**: **Delete/SUPPR** or **Enter** opens a popup; press again
@@ -61,7 +61,7 @@ pics --interval 180       # three minutes between pictures
 | **Space / Esc** | Play or pause the timer or current video |
 | **M** | Mute / unmute the current video |
 | **S** | Include / exclude subfolders and rescan |
-| **R** | Rotate the current picture +90° into a new PNG |
+| **R** | Rotate the current picture +90° (overwrite when possible) |
 | **Delete / SUPPR / Enter**, twice | Open and confirm deletion |
 | **F** | Fit (letterbox) ↔ cover (crop) |
 | **+ / =** | Longer picture interval |
@@ -75,9 +75,11 @@ shows the first picture in each destination folder; a separate remembered image
 per folder is not saved yet.
 
 When the delete popup is open, **Esc** cancels it instead of toggling playback.
-Rotation creates `name.rotated.png` (or `name.rotated-2.png`, etc.) beside the
-original and makes the copy active; the original is never overwritten. Videos
-cannot be rotated. The current filename is shown centered in the top header line.
+Rotation replaces the original atomically when its format can be re-encoded. If
+that is not possible, it creates `name.rotated.png` (or `name.rotated-2.png`,
+etc.) beside the original and makes the copy active. A failed overwrite does not
+destroy the original. Videos cannot be rotated. The current filename is shown
+centered in the top header line.
 
 ## Supported media
 

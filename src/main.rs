@@ -394,12 +394,12 @@ fn run(options: Options) -> Result<(), String> {
     let dirty = Arc::new(AtomicBool::new(false));
     let _folder_watcher = watch_folder(&slideshow.borrow().folder, dirty.clone())?;
 
+    let wheels = Rc::new(RefCell::new(Wheels::new()));
     render(&window, &slideshow.borrow(), &view.borrow());
-    wire(&window, &slideshow, &view);
+    wire(&window, &slideshow, &view, &wheels);
     window.show().map_err(|error| error.to_string())?;
     focus_keys(&window);
 
-    let wheels = Rc::new(RefCell::new(Wheels::new()));
     let timer = Timer::default();
     let mut rescan_due: Option<Instant> = None;
     {
@@ -668,7 +668,12 @@ fn sync_video(window: &PicsWindow, slideshow: &mut Slideshow, view: &mut View) -
 
 /// Connect buttons and keyboard shortcuts. Every callback mutates the
 /// slideshow, saves settings on changes worth remembering, and redraws.
-fn wire(window: &PicsWindow, slideshow: &Rc<RefCell<Slideshow>>, view: &Rc<RefCell<View>>) {
+fn wire(
+    window: &PicsWindow,
+    slideshow: &Rc<RefCell<Slideshow>>,
+    view: &Rc<RefCell<View>>,
+    wheels: &Rc<RefCell<Wheels>>,
+) {
     macro_rules! on_change {
         ($setter:ident, |$show:ident| $body:expr) => {{
             let slideshow = slideshow.clone();
@@ -722,6 +727,7 @@ fn wire(window: &PicsWindow, slideshow: &Rc<RefCell<Slideshow>>, view: &Rc<RefCe
     let window_weak = window.as_weak();
     let rotate_slideshow = slideshow.clone();
     let rotate_view = view.clone();
+    let rotate_wheels = wheels.clone();
     window.on_rotate_current(move || {
         let Some(window) = window_weak.upgrade() else {
             return;
@@ -731,7 +737,9 @@ fn wire(window: &PicsWindow, slideshow: &Rc<RefCell<Slideshow>>, view: &Rc<RefCe
         view.cancel_delete_confirmation();
         match slideshow.rotate_current() {
             Ok(_) => {
-                // The new path is decoded by the normal timer/worker path.
+                // In-place rotation keeps the same path, so cached pixels must
+                // be discarded before the normal timer requests a fresh decode.
+                rotate_wheels.borrow_mut().invalidate();
                 view.video.take();
                 view.video_failed = None;
                 view.shown = None;
@@ -961,8 +969,9 @@ mod tests {
         let slideshow = Rc::new(RefCell::new(slideshow));
         let view = Rc::new(RefCell::new(View::new()));
         let window = PicsWindow::new().unwrap();
+        let wheels = Rc::new(RefCell::new(Wheels::new()));
         render(&window, &slideshow.borrow(), &view.borrow());
-        wire(&window, &slideshow, &view);
+        wire(&window, &slideshow, &view, &wheels);
         window.show().unwrap();
         window
             .window()
@@ -1066,7 +1075,7 @@ mod tests {
     }
 
     #[test]
-    fn rotate_shortcut_creates_copy_and_makes_it_active() {
+    fn rotate_shortcut_overwrites_and_keeps_picture_active() {
         let (window, slideshow, _view, directory) = test_window();
         let original = directory.path().join("a.png");
         let image = image::RgbaImage::from_fn(2, 1, |x, _| {
@@ -1079,17 +1088,18 @@ mod tests {
         image.save(&original).unwrap();
 
         press(&window, "r");
-        let rotated = directory.path().join("a.rotated.png");
-        assert!(original.exists(), "rotation must preserve the original");
-        assert!(rotated.exists(), "rotation must save a new PNG");
-        assert_eq!(slideshow.borrow().current(), Some("a.rotated.png"));
+        assert!(original.exists());
+        assert!(!directory.path().join("a.rotated.png").exists());
+        assert_eq!(slideshow.borrow().current(), Some("a.png"));
         assert!(
             !slideshow.borrow().config.recursive,
             "R must not toggle subfolders"
         );
-        assert_eq!(window.get_picture_name(), "a.rotated.png");
+        assert_eq!(window.get_picture_name(), "a.png");
         let saved = config::Config::load(&directory.path().join("config.json"));
-        assert_eq!(saved.last.as_deref(), Some("a.rotated.png"));
+        assert_eq!(saved.last.as_deref(), Some("a.png"));
+        let pixels = decode::decode(&original).unwrap();
+        assert_eq!((pixels.width, pixels.height), (1, 2));
     }
 
     #[test]
