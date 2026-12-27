@@ -46,7 +46,7 @@ The suite currently covers:
   with letter and control-character event forms; mouse-wheel navigation in both
   directions; the empty-folder caption; and the video mute callback.
 - ffprobe stream parsing and newest-frame selection, including ignoring
-  non-frame files.
+  non-frame files and waiting for a complete JPEG end marker.
 
 ## HEIC manual checks
 

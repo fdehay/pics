@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -193,8 +193,10 @@ impl Player {
         self.set_property("mute", Value::Bool(muted))
     }
 
-    /// The newest completely named frame written by mpv. A partially written
-    /// JPEG is retried on the next UI tick by the caller.
+    /// The newest complete frame written by mpv. mpv writes JPEGs directly to
+    /// their final filenames, so wait for the end marker before decoding them.
+    /// The image crate otherwise accepts truncated JPEGs and displays grey
+    /// areas instead of returning an error.
     pub fn latest_frame(&self) -> Option<PathBuf> {
         latest_frame_in(&self.frames)
     }
@@ -319,7 +321,23 @@ fn latest_frame_in(directory: &Path) -> Option<PathBuf> {
         .filter(|path| path.extension().is_some_and(|extension| extension == "jpg"))
         .collect();
     frames.sort();
-    frames.pop()
+    frames.into_iter().rev().find(|path| is_complete_jpeg(path))
+}
+
+/// mpv writes directly to the final JPEG filename. A complete JPEG ends in
+/// `FF D9`; checking that marker avoids decoding a partially written frame.
+fn is_complete_jpeg(path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    let Ok(length) = file.metadata().map(|metadata| metadata.len()) else {
+        return false;
+    };
+    if length < 4 || file.seek(SeekFrom::End(-2)).is_err() {
+        return false;
+    }
+    let mut marker = [0; 2];
+    file.read_exact(&mut marker).is_ok() && marker == [0xff, 0xd9]
 }
 
 #[cfg(test)]
@@ -346,15 +364,35 @@ mod tests {
         );
     }
 
+    fn write_jpeg(path: &Path) {
+        image::RgbImage::from_pixel(2, 2, image::Rgb([255, 0, 0]))
+            .save_with_format(path, image::ImageFormat::Jpeg)
+            .unwrap();
+    }
+
     #[test]
     fn latest_frame_ignores_other_files_and_uses_numeric_names() {
         let directory = tempfile::tempdir().unwrap();
-        std::fs::write(directory.path().join("00000002.jpg"), b"two").unwrap();
-        std::fs::write(directory.path().join("00000010.jpg"), b"ten").unwrap();
+        write_jpeg(&directory.path().join("00000002.jpg"));
+        write_jpeg(&directory.path().join("00000010.jpg"));
         std::fs::write(directory.path().join("notes.txt"), b"ignored").unwrap();
         assert_eq!(
             latest_frame_in(directory.path()),
             Some(directory.path().join("00000010.jpg"))
         );
+    }
+
+    #[test]
+    fn latest_frame_waits_for_a_complete_jpeg() {
+        let directory = tempfile::tempdir().unwrap();
+        let complete = directory.path().join("00000002.jpg");
+        let partial = directory.path().join("00000010.jpg");
+        write_jpeg(&complete);
+        write_jpeg(&partial);
+        let bytes = std::fs::read(&partial).unwrap();
+        std::fs::write(&partial, &bytes[..bytes.len() - 2]).unwrap();
+
+        assert!(!is_complete_jpeg(&partial));
+        assert_eq!(latest_frame_in(directory.path()), Some(complete));
     }
 }

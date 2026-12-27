@@ -506,8 +506,8 @@ fn run(options: Options) -> Result<(), String> {
                             render(&window, &slideshow, &view);
                         }
                         Err(_) => {
-                            // mpv may still be writing this JPEG. Retry the same
-                            // frame on the next tick rather than showing an error.
+                            // Keep the previous good frame if a complete JPEG is
+                            // invalid, and retry it on the next UI tick.
                         }
                     }
                 }

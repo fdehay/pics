@@ -136,10 +136,13 @@ legacy `PIC_CONFIG`) override prevents migration.
   process with `--vo=image`. mpv writes bounded 1280×720 JPEG frames into a
   temporary directory while playing the original audio stream. This keeps
   audio and video in the same playback clock.
-- The UI polls the newest frame and decodes it through the existing pixel
-  pipeline. mpv's IPC socket handles pause and mute; dropping the player kills
-  mpv and removes its temporary files. Natural video completion advances the
-  slideshow instead of using the picture interval timer.
+- The UI polls the newest complete frame and decodes it through the existing
+  pixel pipeline. mpv writes directly to the final JPEG filename, so frame
+  selection waits for the JPEG `FF D9` end marker; the Rust JPEG decoder accepts
+  truncated files and would otherwise show grey areas. mpv's IPC socket handles
+  pause and mute; dropping the player kills mpv and removes its temporary files.
+  Natural video completion advances the slideshow instead of using the picture
+  interval timer.
 - `PICS_MPV_AO` can override mpv's audio output for headless testing (for
   example, `PICS_MPV_AO=null`). Normal launches use the system default. The old
   `PIC_MPV_AO` name remains a fallback; `PICS_THEME_FILE` and `PICS_CONFIG` are
