@@ -3,7 +3,7 @@
 
 use crate::config::{self, Config, MAX_INTERVAL, MIN_INTERVAL};
 use crate::library;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Interval choices the `+` / `-` keys and the interval button cycle through.
@@ -125,6 +125,54 @@ impl Slideshow {
         } else {
             self.index = (self.index + 1) % count;
         }
+        self.elapsed = Duration::ZERO;
+        true
+    }
+
+    /// Move to the previous/next folder containing media, wrapping at the ends.
+    /// The first picture in the destination folder becomes active. Moving to a
+    /// folder automatically enables recursive scanning for this and later launches.
+    pub fn step_folder(&mut self, direction: i32) -> bool {
+        let Some(current) = self.current().map(str::to_string) else {
+            return false;
+        };
+        let recursive_slides = library::scan(&self.folder, true);
+        let mut folders: Vec<String> = recursive_slides
+            .iter()
+            .map(|slide| folder_key(slide))
+            .collect();
+        folders.sort_by(|a, b| {
+            a.to_lowercase()
+                .cmp(&b.to_lowercase())
+                .then_with(|| a.cmp(b))
+        });
+        folders.dedup();
+        if folders.len() < 2 {
+            return false;
+        }
+        let current_folder = folder_key(&current);
+        let Some(index) = folders.iter().position(|folder| folder == &current_folder) else {
+            return false;
+        };
+        let next_index = if direction < 0 {
+            if index == 0 {
+                folders.len() - 1
+            } else {
+                index - 1
+            }
+        } else {
+            (index + 1) % folders.len()
+        };
+        let target = folders[next_index].clone();
+        let Some(next_slide) = recursive_slides
+            .iter()
+            .position(|slide| folder_key(slide).as_str() == target.as_str())
+        else {
+            return false;
+        };
+        self.config.recursive = true;
+        self.slides = recursive_slides;
+        self.index = next_slide;
         self.elapsed = Duration::ZERO;
         true
     }
@@ -257,6 +305,13 @@ pub struct Options {
     pub interval: Option<u32>,
 }
 
+fn folder_key(relative: &str) -> String {
+    Path::new(relative)
+        .parent()
+        .map(|parent| parent.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// `150` → `"2:30"` for the interval button.
 pub fn mmss(secs: u32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
@@ -274,6 +329,7 @@ videos are skipped.
 
 Shortcuts:
   Left / Right    previous / next picture or video (also P / N)
+  Up / Down       previous / next folder alphabetically
   Delete/SUPPR/Enter  delete current media (press twice to confirm)
   Space / Esc     play / pause the timer or current video
   M               mute / unmute the current video
@@ -471,6 +527,40 @@ mod tests {
         show.toggle_recursive();
         assert!(!show.config.recursive);
         assert_eq!(show.slides, vec!["a.png"]);
+    }
+
+    #[test]
+    fn folder_navigation_uses_alphabetical_folders_and_first_picture() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("root.png"), b"").unwrap();
+        for folder in ["alpha", "beta"] {
+            fs::create_dir(directory.path().join(folder)).unwrap();
+            fs::write(directory.path().join(folder).join("one.png"), b"").unwrap();
+            fs::write(directory.path().join(folder).join("two.png"), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        assert_eq!(show.current(), Some("root.png"));
+        assert!(!show.config.recursive);
+
+        assert!(show.step_folder(1));
+        assert_eq!(show.current(), Some("alpha/one.png"));
+        assert!(show.config.recursive);
+        assert!(show.step_folder(1));
+        assert_eq!(show.current(), Some("beta/one.png"));
+        assert!(show.step_folder(1));
+        assert_eq!(show.current(), Some("root.png"));
+        assert!(show.step_folder(-1));
+        assert_eq!(show.current(), Some("beta/one.png"));
+    }
+
+    #[test]
+    fn folder_navigation_is_a_noop_for_one_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("only.png"), b"").unwrap();
+        let mut show = slideshow_in(directory.path());
+        assert!(!show.step_folder(1));
+        assert!(!show.step_folder(-1));
+        assert!(!show.config.recursive);
     }
 
     #[test]

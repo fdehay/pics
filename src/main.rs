@@ -700,6 +700,8 @@ fn wire(window: &PicsWindow, slideshow: &Rc<RefCell<Slideshow>>, view: &Rc<RefCe
 
     on_change!(on_previous, |show| show.step(-1));
     on_change!(on_next, |show| show.step(1));
+    on_change!(on_previous_folder, |show| show.step_folder(-1));
+    on_change!(on_next_folder, |show| show.step_folder(1));
     on_change!(on_toggle_play, |show| {
         show.toggle_play();
         true
@@ -1048,6 +1050,19 @@ mod tests {
         press(&window, "s");
         assert!(!slideshow.borrow().config.recursive);
         assert!(!window.get_recursive());
+    }
+
+    #[test]
+    fn arrow_keys_change_folders() {
+        let (window, slideshow, _view, directory) = test_window();
+        std::fs::create_dir(directory.path().join("sub")).unwrap();
+        std::fs::write(directory.path().join("sub/b.png"), b"").unwrap();
+
+        press(&window, Key::DownArrow);
+        assert_eq!(slideshow.borrow().current(), Some("sub/b.png"));
+        assert!(slideshow.borrow().config.recursive);
+        press(&window, Key::UpArrow);
+        assert_eq!(slideshow.borrow().current(), Some("a.png"));
     }
 
     #[test]

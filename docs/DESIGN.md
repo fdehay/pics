@@ -47,7 +47,8 @@ it walks the item tree for the accessible label `pics-keys` and calls
 `todos` focuses its task rows. Without that, the first keypress after launch
 would be swallowed until the window was clicked.
 
-The handler covers `Left`/`Right` and `P`/`N`, `Delete`/`SUPPR`/`Enter` (two
+The handler covers `Left`/`Right` and `P`/`N`, `Up`/`Down` for alphabetical
+folder navigation, `Delete`/`SUPPR`/`Enter` (two
 presses are required to delete), `Space`/`Esc` for playback, `M` for video mute, `S`
 for subfolders, `R` for rotation, `F`, `F1`, `H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
 `Ctrl+Q`/`Ctrl+W`. Escape cancels the delete popup when it is visible; otherwise
@@ -55,6 +56,13 @@ it toggles playback and never closes the window. Control characters `\u{11}`
 and `\u{17}` are accepted for those combos only when Ctrl is detected; `\u{17}`
 alone is Slint's Super key and is deliberately ignored. Quit hides the window
 and calls `slint::quit_event_loop`; `run()` returns and main exits.
+
+### Folder navigation
+
+`Up` selects the alphabetically previous folder containing media and `Down`
+selects the next one, wrapping at the ends. The first picture in the destination
+folder becomes active, and recursive scanning is enabled so the destination is
+included. Only one saved `last` image is kept; per-folder resume is not implemented.
 
 ## Settings
 

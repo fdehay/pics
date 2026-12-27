@@ -56,6 +56,7 @@ pics --interval 180       # three minutes between pictures
 | Input | Action |
 | --- | --- |
 | **Left / Right** or **P / N** | Previous / next picture or video |
+| **Up / Down** | Previous / next folder alphabetically; show its first picture |
 | **Mouse wheel over media** | Wheel up: previous; wheel down: next |
 | **Space / Esc** | Play or pause the timer or current video |
 | **M** | Mute / unmute the current video |
@@ -68,6 +69,10 @@ pics --interval 180       # three minutes between pictures
 | **F1** | Show the caption strip and edge arrows |
 | **H** | Hide / show the window chrome |
 | **q**, **Ctrl+Q**, or **Ctrl+W** | Quit |
+
+Folder navigation wraps at the ends and enables **Subfolders** when needed. It
+shows the first picture in each destination folder; a separate remembered image
+per folder is not saved yet.
 
 When the delete popup is open, **Esc** cancels it instead of toggling playback.
 Rotation creates `name.rotated.png` (or `name.rotated-2.png`, etc.) beside the

@@ -77,6 +77,8 @@ export component PicsWindow inherits Window {
 
     callback previous;
     callback next;
+    callback previous-folder;
+    callback next-folder;
     callback toggle-play;
     callback toggle-mute;
     callback toggle-recursive;
@@ -393,6 +395,12 @@ export component PicsWindow inherits Window {
                 accept
             } else if event.text == "q" || event.text == "Q" {
                 root.quit();
+                accept
+            } else if event.text == Key.UpArrow {
+                root.previous-folder();
+                accept
+            } else if event.text == Key.DownArrow {
+                root.next-folder();
                 accept
             } else if event.text == Key.LeftArrow || event.text == "p" || event.text == "P" {
                 root.previous();
