@@ -6,7 +6,7 @@
 
 **A tiny, keyboard-first picture and video slideshow for Omarchy.**
 
-`pics` shows a local folder in one lightweight [Slint](https://slint.dev/) window.
+`pics` shows one or more local folders in one lightweight [Slint](https://slint.dev/) window.
 Images advance on a configurable timer; videos play with their original sound and
 advance when they finish. Everything stays on your machine—no uploads, accounts,
 or cloud services.
@@ -14,6 +14,8 @@ or cloud services.
 ## Features
 
 - **Pictures and videos** in natural order, with optional subfolder scanning.
+- **Multiple folders**: **O** opens an in-window folder browser; mark folders
+  with **Space** and press **Enter** to combine them into one slideshow.
 - **Keyboard and mouse control**: arrows, mouse wheel, play/pause, fit/cover,
   interval controls, and a distraction-free chrome toggle.
 - **Image rotation**: **R** rotates 90° and overwrites when possible, otherwise saves a PNG copy.
@@ -23,7 +25,7 @@ or cloud services.
 - **Immediate deletion with Undo**: **Delete/SUPPR** or **Enter** removes the
   current media; the **Undo** button or **U** restores the most recently deleted item.
 - **Omarchy theme support**: follows the active palette and updates live.
-- **Saved settings**: folder, interval, play state, recursive scanning, favourites,
+- **Saved settings**: folders, interval, play state, recursive scanning, favourites,
   favourites-only mode, and the last shown item are restored on launch.
 - **Protections**: hidden files and unsupported files are skipped, videos over
   **100 MB** are excluded, and a second instance is refused while one is running.
@@ -47,7 +49,7 @@ cargo run --release -- ~/Pictures
 Useful options:
 
 ```sh
-pics                      # saved folder, or ~/Pictures initially
+pics                      # saved folders, or ~/Pictures initially
 pics ~/Pictures/wallpapers
 pics --interval 180       # three minutes between pictures
 ```
@@ -66,6 +68,7 @@ pics --interval 180       # three minutes between pictures
 | **F** | Favourite / unfavourite the current photo or video |
 | **Shift+F** | Favourites-only slideshow on / off |
 | **I** | Fit (letterbox) ↔ cover (crop) |
+| **O** | Open the in-window folder browser |
 | **Delete / SUPPR / Enter** | Delete the current photo or video immediately |
 | **U** or **Undo (U)** button | Restore the most recently deleted item |
 | **+ / =** | Longer picture interval |
@@ -77,6 +80,14 @@ pics --interval 180       # three minutes between pictures
 Folder navigation wraps at the ends and enables **Subfolders** when needed. It
 shows the first picture in each destination folder; a separate remembered image
 per folder is not saved yet.
+
+Press **O** to browse folders without leaving the pics window. **Right** or
+**Enter** enters the highlighted folder, **Left/Backspace** goes up, and **Esc**
+cancels. **Space** marks or unmarks a folder and advances the cursor; marks stay
+active while browsing to other folders. **Enter** (or **Add**) combines all
+marked folders with the current slideshow and saves the selection. With no
+marks, **Enter** simply opens the highlighted folder. Overlapping roots do not
+duplicate media.
 
 Favourites are saved as paths in the settings file, so they stay associated with
 the correct folder when another folder is opened. A favourite filename is shown
@@ -108,6 +119,7 @@ Settings are stored in `~/.config/pics/config.json` (override with `PICS_CONFIG`
 ```json
 {
   "folder": "/home/you/Pictures",
+  "folders": ["/home/you/Pictures", "/home/you/Pictures/Travel"],
   "interval_secs": 150,
   "autoplay": true,
   "recursive": false,
@@ -119,7 +131,10 @@ Settings are stored in `~/.config/pics/config.json` (override with `PICS_CONFIG`
 
 - `interval_secs` defaults to **150 seconds** and is clamped to 5–3600 seconds.
 - `recursive` can also be toggled with the **Subfolders** button or **S**.
-- `last` is relative to the selected folder.
+- `folders` contains every combined root. Older settings without it continue to
+  use `folder`; `folder` remains the primary root for compatibility.
+- `last` is relative to the primary folder for a single-root slideshow and an
+  absolute media path when multiple roots are combined.
 - `favourites` contains absolute media paths; `favourites_only` remembers whether
   the filtered slideshow is active. Both default to empty/false for older settings.
 - When upgrading from the old app name, an existing `~/.config/pic/config.json`
@@ -157,8 +172,9 @@ configuration if Hyprland validation fails.
 
 The test suite covers settings and legacy migration, natural-order and recursive
 scanning, playback timing, image decoding, video metadata and frame selection,
-immediate deletion and single-step undo, keyboard shortcuts, and the real Slint
-window using a headless testing backend.
+immediate deletion and single-step undo, combined folder roots, folder-browser
+navigation and marking, keyboard shortcuts, and the real Slint window using a
+headless testing backend.
 
 More details are in [docs/DESIGN.md](docs/DESIGN.md),
 [docs/OMARCHY.md](docs/OMARCHY.md), and [docs/TESTING.md](docs/TESTING.md).

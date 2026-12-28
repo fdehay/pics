@@ -5,10 +5,11 @@
 `pics` is a Slint 1.19 window with Rust doing everything behind it. The window
 (`src/ui.slint`) has only properties and callbacks; the state lives in
 `src/playback.rs` (`Slideshow`), which has no Slint or window dependency, so
-it is easy to test.
+it is easy to test. `src/browser.rs` similarly keeps folder navigation and marks
+independent of Slint; the window overlay only renders and forwards its state.
 
 ```
-library::scan(folder) ──► Slideshow { slides, index, elapsed, config }
+library::scan(folder…) ─► Slideshow { slides, items, index, elapsed, config }
                                │            ▲
               timer tick ──► step / tick     │ callbacks & keys
                                │            │
@@ -51,8 +52,11 @@ The handler covers `Left`/`Right` and `P`/`N`, `Up`/`Down` for alphabetical
 folder navigation, `Delete`/`SUPPR`/`Enter` for immediate deletion, `U` for undo,
 `Space`/`Esc` for playback, `M` for video mute, `S` for subfolders, `R` for
 rotation, `F` for favourites, `Shift+F` for favourites-only, `I` for fit, `F1`,
-`H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and `Ctrl+Q`/`Ctrl+W`. Escape
-toggles playback and never closes the window. Control characters `\u{11}` and
+`H`, `O` for folders, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
+`Ctrl+Q`/`Ctrl+W`. While the folder overlay is open, arrows/`hjkl` navigate it,
+**Space** toggles a mark, **Enter** adds marked folders or opens one when no
+marks exist, and **Escape**/`O`/`q` cancels. Outside the overlay, Escape toggles
+playback and never closes the window. Control characters `\u{11}` and
 `\u{17}` are accepted for those combos only when Ctrl is detected; `\u{17}` alone
 is Slint's Super key and is deliberately ignored. Quit hides the window and calls
 `slint::quit_event_loop`; `run()` returns and main exits.
@@ -63,6 +67,21 @@ is Slint's Super key and is deliberately ignored. Quit hides the window and call
 selects the next one, wrapping at the ends. The first picture in the destination
 folder becomes active, and recursive scanning is enabled so the destination is
 included. Only one saved `last` image is kept; per-folder resume is not implemented.
+
+### Combined folders and browser
+
+`Slideshow` keeps the original primary `folder` for settings compatibility and a
+`folders` list for all roots. Each slide also retains its absolute path and root,
+so favourites, rotation, deletion, undo, and resume do not confuse same-named
+files in different roots. Scans are deduplicated by absolute path when roots
+overlap. Adding roots preserves the current item when possible.
+
+The **O** overlay is a Cliamp-style folder browser: a parent row followed by
+visible directories in natural order. Marks are kept while changing folders;
+nested marks are collapsed when an ancestor is also marked. **Enter** applies
+the marked additions, while **Right** always enters a folder and **Esc** cancels
+without changing the slideshow. The applied roots are saved and all are watched
+recursively for changes.
 
 ### Deletion and undo
 
@@ -95,6 +114,7 @@ no favourites in the current folder, the empty state tells the user to press
 ```json
 {
   "folder": "/home/you/Pictures",
+  "folders": ["/home/you/Pictures", "/home/you/Pictures/Travel"],
   "interval_secs": 150,
   "autoplay": true,
   "recursive": false,
@@ -107,12 +127,15 @@ no favourites in the current folder, the empty state tells the user to press
 - `folder: null` means the default pictures folder (`~/Pictures` or the XDG
   pictures dir). A folder given on the command line is canonicalized so the
   setting does not depend on the directory the next launch happens in.
+- `folders` defaults to empty for older settings, meaning use `folder` alone.
+  Saved roots are canonicalized when loaded and deduplicated.
 - `interval_secs` is clamped to 5–3600 on load and on the command line; the
   default is 150 (two and a half minutes, "a couple of minutes").
 - `recursive` includes nested folders when enabled. The footer **Subfolders**
   button and **S** toggle it, rescan immediately, and save the choice.
-- `last` is a file name relative to the folder. `resume` picks the slide with
-  that name, or the first slide if it has disappeared.
+- `last` is a file name relative to the primary folder for a single root, or an
+  absolute media path for combined roots. Resume picks that item, or the first
+  slide if it has disappeared.
 - `favourites` stores absolute media paths and `favourites_only` stores the
   filtered-mode choice. Older settings files default both to empty/false.
 - Saves go to `config.json.tmp` then rename, so a crash never leaves a
@@ -141,9 +164,10 @@ legacy `PIC_CONFIG`) override prevents migration.
 - Navigation, deletion, and rotation keep the last good frame visible while the
   next picture or video frame is prepared. A loading filename is not shown in
   the stage; text is reserved for decode errors and genuinely empty slideshows.
-- The folder watcher (recursive `notify`, matching `todos`' theme watcher
-  style) only raises an `AtomicBool`; the 50 ms timer turns events into a
-  rescan once the folder has been quiet for 400 ms. `rescan` stays on the
+- The folder watchers (recursive `notify`, matching `todos`' theme watcher
+  style) only raise an `AtomicBool`; the 50 ms timer turns events into a
+  rescan once the folders have been quiet for 400 ms. Adding a root replaces
+  the watcher set so every combined folder is covered. `rescan` stays on the
   current picture if it still exists.
 
 ## Rotation and filename

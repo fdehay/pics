@@ -1,11 +1,13 @@
+import { ListView } from "std-widgets.slint";
+
 // pics — a small Omarchy-themed picture and video slideshow.
 //
 // Layout: slim header (app name, centered picture name, position), the picture itself, and a
 // footer bar with play/pause, previous, next, interval, progress, subfolder,
-// fit and caption toggles. Keys: Left/Right (P/N), Delete/SUPPR/Enter (delete),
+// folder browser, fit and caption toggles. Keys: Left/Right (P/N), Delete/SUPPR/Enter (delete),
 // U (undo deletion), Space/Esc (playback), M (video mute), S (subfolders),
-// R (rotate), F (favourite), Shift+F (favourites only), I (fit), +/-, F1, H,
-// q or Ctrl+Q/W (quit).
+// R (rotate), F (favourite), Shift+F (favourites only), I (fit), O (folders),
+// +/-, F1, H, q or Ctrl+Q/W (quit).
 // Mouse wheel over the media also steps previous/next.
 
 component GlyphButton inherits Rectangle {
@@ -32,6 +34,14 @@ component GlyphButton inherits Rectangle {
     touch := TouchArea {
         clicked => { root.clicked(); }
     }
+}
+
+export struct BrowserRow {
+    name: string,
+    path: string,
+    marked: bool,
+    is_dir: bool,
+    is_parent: bool,
 }
 
 export component PicsWindow inherits Window {
@@ -79,6 +89,14 @@ export component PicsWindow inherits Window {
     // H hides the whole chrome for a bare picture.
     in property <bool> show-chrome: true;
 
+    // In-window Cliamp-style folder browser, opened with O.
+    in property <bool> browser-visible: false;
+    in property <string> browser-path;
+    in property <[BrowserRow]> browser-entries;
+    in property <int> browser-cursor: 0;
+    in property <int> browser-mark-count: 0;
+    in property <string> browser-status;
+
     callback previous;
     callback next;
     callback previous-folder;
@@ -97,6 +115,14 @@ export component PicsWindow inherits Window {
     callback toggle-hints;
     callback toggle-veil;
     callback quit;
+    callback open-browser;
+    callback close-browser;
+    callback browser-move(delta: int);
+    callback browser-open;
+    callback browser-parent;
+    callback browser-toggle-mark;
+    callback browser-apply;
+    callback browser-select(index: int);
 
     VerticalLayout {
         // ── Header ───────────────────────────────────────────────────
@@ -337,6 +363,13 @@ export component PicsWindow inherits Window {
                 }
 
                 GlyphButton {
+                    glyph: "O";
+                    foreground: root.theme-muted;
+                    accent: root.theme-accent;
+                    accent-foreground: root.theme-accent-foreground;
+                    clicked => { root.open-browser(); }
+                }
+                GlyphButton {
                     glyph: root.fit-mode ? "□" : "▣";
                     active: root.fit-mode;
                     foreground: root.theme-muted;
@@ -391,6 +424,127 @@ export component PicsWindow inherits Window {
 
     }
 
+    // Cliamp-style in-window folder browser. It is an overlay rather than a
+    // second window, so the existing slideshow and theme stay in place.
+    browser := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        visible: root.browser-visible;
+        background: root.theme-background;
+        clip: true;
+
+        Text {
+            x: 16px;
+            y: 14px;
+            width: parent.width - 32px;
+            height: 24px;
+            text: "Folders";
+            color: root.theme-accent;
+            font-size: 16px;
+            font-weight: 700;
+        }
+        Text {
+            x: 16px;
+            y: 40px;
+            width: parent.width - 32px;
+            height: 20px;
+            text: root.browser-path;
+            color: root.theme-muted;
+            font-size: 11px;
+            overflow: elide;
+        }
+        Text {
+            x: 16px;
+            y: 66px;
+            width: parent.width - 32px;
+            height: 20px;
+            text: "Space mark  ·  Enter add/open  ·  Right enter  ·  Left/Backspace up  ·  Esc cancel";
+            color: root.theme-muted;
+            font-size: 10px;
+            overflow: elide;
+        }
+
+        ListView {
+            x: 12px;
+            y: 94px;
+            width: parent.width - 24px;
+            height: parent.height - 190px;
+            for row[index] in root.browser-entries: Rectangle {
+                width: 100%;
+                height: 30px;
+                background: index == root.browser-cursor ? root.theme-selection : transparent;
+
+                Text {
+                    x: 8px;
+                    y: 0px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text: (row.marked ? "★ " : "") + row.name + (row.is_dir && !row.is_parent ? "/" : "");
+                    color: index == root.browser-cursor ? root.theme-foreground : root.theme-muted;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                TouchArea {
+                    clicked => { root.browser-select(index); }
+                }
+            }
+        }
+
+        Text {
+            x: 16px;
+            y: parent.height - 88px;
+            width: parent.width - 32px;
+            height: 20px;
+            text: root.browser-status != "" ? root.browser-status : (root.browser-mark-count == 0 ? "No folders marked" : (root.browser-mark-count == 1 ? "1 folder marked" : root.browser-mark-count + " folders marked"));
+            color: root.browser-status != "" ? root.theme-accent : root.theme-muted;
+            font-size: 11px;
+            overflow: elide;
+        }
+        Rectangle {
+            x: parent.width - 194px;
+            y: parent.height - 48px;
+            width: 84px;
+            height: 30px;
+            border-radius: 7px;
+            background: apply-touch.has-hover ? root.theme-accent : root.theme-selection;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "Add";
+                color: apply-touch.has-hover ? root.theme-accent-foreground : root.theme-foreground;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            apply-touch := TouchArea {
+                clicked => { root.browser-apply(); }
+            }
+        }
+        Rectangle {
+            x: parent.width - 100px;
+            y: parent.height - 48px;
+            width: 84px;
+            height: 30px;
+            border-radius: 7px;
+            background: cancel-touch.has-hover ? root.theme-selection : transparent;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "Cancel";
+                color: root.theme-muted;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            cancel-touch := TouchArea {
+                clicked => { root.close-browser(); }
+            }
+        }
+    }
+
     // Keyboard surface covering the window. Declared last so it catches clicks
     // everywhere; the buttons earlier in the tree still get their own clicks
     // because Slint delivers clicks to the innermost item. It takes focus on
@@ -416,6 +570,37 @@ export component PicsWindow inherits Window {
                 // Do not map Ctrl+W's \u{17} here: that is also Slint's Super key.
                 root.quit();
                 accept
+            } else if root.browser-visible {
+                if event.text == Key.Escape || event.text == "o" || event.text == "O"
+                        || event.text == "q" || event.text == "Q" {
+                    root.close-browser();
+                    accept
+                } else if event.text == Key.UpArrow || event.text == "k" || event.text == "K" {
+                    root.browser-move(-1);
+                    accept
+                } else if event.text == Key.DownArrow || event.text == "j" || event.text == "J" {
+                    root.browser-move(1);
+                    accept
+                } else if event.text == Key.LeftArrow || event.text == Key.Backspace
+                        || event.text == "h" || event.text == "H" {
+                    root.browser-parent();
+                    accept
+                } else if event.text == Key.RightArrow || event.text == "l" || event.text == "L" {
+                    root.browser-open();
+                    accept
+                } else if event.text == Key.Return {
+                    if root.browser-mark-count > 0 {
+                        root.browser-apply();
+                    } else {
+                        root.browser-open();
+                    }
+                    accept
+                } else if event.text == Key.Space || event.text == " " {
+                    root.browser-toggle-mark();
+                    accept
+                } else {
+                    reject
+                }
             } else if event.text == Key.Escape {
                 // Escape is a playback control, never a reason to close pics.
                 root.toggle-play();
@@ -443,6 +628,9 @@ export component PicsWindow inherits Window {
                 accept
             } else if event.text == "r" || event.text == "R" {
                 root.rotate-current();
+                accept
+            } else if event.text == "o" || event.text == "O" {
+                root.open-browser();
                 accept
             } else if event.text == Key.Delete || event.text == Key.Return {
                 root.delete-current();

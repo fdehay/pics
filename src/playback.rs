@@ -9,19 +9,29 @@ use std::time::Duration;
 /// Interval choices the `+` / `-` keys and the interval button cycle through.
 pub const INTERVALS: &[u32] = &[30, 60, 120, 180, 300, 600];
 
+struct Slide {
+    path: PathBuf,
+    root: PathBuf,
+    relative: String,
+}
+
 struct DeletedMedia {
     path: PathBuf,
-    relative: String,
     index: usize,
     favourite: bool,
     backup: tempfile::TempPath,
 }
 
-/// A running slideshow: the folder, the ordered pictures, and the position.
+/// A running slideshow: the folders, the ordered pictures, and the position.
 pub struct Slideshow {
     pub config_path: PathBuf,
+    /// Primary folder, retained for compatibility with the original settings.
     pub folder: PathBuf,
+    /// Every root combined into this slideshow, in display order.
+    pub folders: Vec<PathBuf>,
+    /// Relative display names. `items` keeps their absolute paths and roots.
     pub slides: Vec<String>,
+    items: Vec<Slide>,
     pub index: usize,
     /// Seconds until the next automatic change are accumulated by `tick`.
     pub elapsed: Duration,
@@ -33,32 +43,52 @@ pub struct Slideshow {
 }
 
 impl Slideshow {
-    /// Resume from saved settings: same folder, same picture, same interval.
+    /// Resume from saved settings: same folders, picture, and interval.
     pub fn load(config_path: PathBuf, overrides: Options) -> Self {
         let mut config = Config::load(&config_path);
         if let Some(folder) = overrides.folder {
-            config.folder = Some(folder);
+            config.folder = Some(folder.clone());
+            config.folders = vec![folder];
         }
         if let Some(interval) = overrides.interval {
             config.interval_secs = interval.clamp(MIN_INTERVAL, MAX_INTERVAL);
         }
-        let folder = config.folder();
-        let slides = visible_slides(&folder, &config, library::scan(&folder, config.recursive));
-        let index = config
-            .last
-            .as_ref()
-            .and_then(|last| slides.iter().position(|slide| slide == last))
-            .unwrap_or(0);
-        Self {
+        let (folder, folders) = normalized_folders(&config);
+        let last = config.last.clone();
+        let mut show = Self {
             config_path,
-            folder,
-            slides,
-            index,
+            folder: folder.clone(),
+            folders,
+            slides: Vec::new(),
+            items: Vec::new(),
+            index: 0,
             elapsed: Duration::ZERO,
             playing: config.autoplay,
             config,
             last_deleted: None,
-        }
+        };
+        show.rebuild();
+        show.index = last
+            .as_ref()
+            .and_then(|last| {
+                let path = PathBuf::from(last);
+                if path.is_absolute() {
+                    show.items.iter().position(|item| item.path == path)
+                } else {
+                    show.items
+                        .iter()
+                        .position(|item| {
+                            item.root == folder && item.relative.as_str() == last.as_str()
+                        })
+                        .or_else(|| {
+                            show.items
+                                .iter()
+                                .position(|item| item.relative.as_str() == last.as_str())
+                        })
+                }
+            })
+            .unwrap_or(0);
+        show
     }
 
     /// Where `load` would start for this config, without touching the disk.
@@ -72,7 +102,38 @@ impl Slideshow {
     }
 
     pub fn current_path(&self) -> Option<PathBuf> {
-        self.current().map(|relative| self.folder.join(relative))
+        self.items.get(self.index).map(|item| item.path.clone())
+    }
+
+    fn current_root(&self) -> Option<PathBuf> {
+        self.items.get(self.index).map(|item| item.root.clone())
+    }
+
+    /// Folder to open in the folder browser, preferring the current media's folder.
+    pub fn browser_folder(&self) -> PathBuf {
+        self.current_path()
+            .and_then(|path| path.parent().map(Path::to_path_buf))
+            .or_else(|| self.current_root())
+            .unwrap_or_else(|| self.folder.clone())
+    }
+
+    /// A root-qualified name is useful when different folders contain the same file name.
+    pub fn display_name(&self) -> String {
+        let Some(name) = self.current() else {
+            return String::new();
+        };
+        if self.folders.len() < 2 {
+            return name.to_string();
+        }
+        let root = self
+            .current_root()
+            .and_then(|root| {
+                root.file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .or_else(|| Some(root.display().to_string()))
+            })
+            .unwrap_or_else(|| "folder".into());
+        format!("{root}/{name}")
     }
 
     pub fn current_is_favourite(&self) -> bool {
@@ -90,10 +151,9 @@ impl Slideshow {
     /// Favourite or unfavourite the current photo or video. In favourites-only
     /// mode, removing the current favourite selects the next remaining one.
     pub fn toggle_favourite(&mut self) -> bool {
-        let Some(relative) = self.current().map(str::to_string) else {
+        let Some(path) = self.current_path() else {
             return false;
         };
-        let path = self.folder.join(&relative);
         if self.config.favourites.contains(&path) {
             self.config
                 .favourites
@@ -124,10 +184,9 @@ impl Slideshow {
     /// last picture. The file is moved to a hidden backup so the most recent
     /// deletion can be undone. Returns false when there is no current picture.
     pub fn delete_current(&mut self) -> Result<bool, String> {
-        let Some(relative) = self.current().map(str::to_string) else {
+        let Some(path) = self.current_path() else {
             return Ok(false);
         };
-        let path = self.folder.join(&relative);
         let index = self.index;
         let favourite = self.is_favourite_path(&path);
         let parent = path
@@ -146,6 +205,7 @@ impl Slideshow {
             .favourites
             .retain(|favourite| favourite != &path);
         self.slides.remove(index);
+        self.items.remove(index);
         if self.slides.is_empty() {
             self.index = 0;
         } else if self.index >= self.slides.len() {
@@ -154,7 +214,6 @@ impl Slideshow {
         self.elapsed = Duration::ZERO;
         self.last_deleted = Some(DeletedMedia {
             path,
-            relative,
             index,
             favourite,
             backup,
@@ -172,7 +231,6 @@ impl Slideshow {
     pub fn undo_delete(&mut self) -> Result<bool, String> {
         let Some(DeletedMedia {
             path,
-            relative,
             index,
             favourite,
             backup,
@@ -184,7 +242,6 @@ impl Slideshow {
         if let Err(error) = backup.persist_noclobber(&path) {
             self.last_deleted = Some(DeletedMedia {
                 path: path.clone(),
-                relative,
                 index,
                 favourite,
                 backup: error.path,
@@ -200,15 +257,11 @@ impl Slideshow {
             self.config.favourites.push(path.clone());
             self.config.favourites.sort();
         }
-        self.slides = visible_slides(
-            &self.folder,
-            &self.config,
-            library::scan(&self.folder, self.config.recursive),
-        );
+        self.rebuild();
         self.index = self
-            .slides
+            .items
             .iter()
-            .position(|slide| slide == &relative)
+            .position(|item| item.path == path)
             .unwrap_or_else(|| index.min(self.slides.len().saturating_sub(1)));
         self.elapsed = Duration::ZERO;
         Ok(true)
@@ -234,20 +287,11 @@ impl Slideshow {
                 self.config.favourites.push(rotated.clone());
             }
         }
-        let relative = rotated
-            .strip_prefix(&self.folder)
-            .map_err(|error| format!("Could not locate rotated picture: {error}"))?
-            .to_string_lossy()
-            .into_owned();
-        self.slides = visible_slides(
-            &self.folder,
-            &self.config,
-            library::scan(&self.folder, self.config.recursive),
-        );
+        self.rebuild();
         self.index = self
-            .slides
+            .items
             .iter()
-            .position(|slide| slide == &relative)
+            .position(|item| item.path == rotated)
             .ok_or_else(|| format!("Rotated picture was not found: {}", rotated.display()))?;
         self.elapsed = Duration::ZERO;
         Ok(rotated)
@@ -277,29 +321,23 @@ impl Slideshow {
     /// The first picture in the destination folder becomes active. Moving to a
     /// folder automatically enables recursive scanning for this and later launches.
     pub fn step_folder(&mut self, direction: i32) -> bool {
-        let Some(current) = self.current().map(str::to_string) else {
+        let Some(current) = self.current_path() else {
             return false;
         };
-        let recursive_slides = visible_slides(
-            &self.folder,
-            &self.config,
-            library::scan(&self.folder, true),
-        );
-        let mut folders: Vec<String> = recursive_slides
+        let (recursive_slides, recursive_items) = self.collect(true);
+        let mut folders: Vec<PathBuf> = recursive_items
             .iter()
-            .map(|slide| folder_key(slide))
+            .filter_map(|item| item.path.parent().map(Path::to_path_buf))
             .collect();
-        folders.sort_by(|a, b| {
-            a.to_lowercase()
-                .cmp(&b.to_lowercase())
-                .then_with(|| a.cmp(b))
-        });
+        folders.sort_by(|a, b| library::compare_names(&a.to_string_lossy(), &b.to_string_lossy()));
         folders.dedup();
         if folders.len() < 2 {
             return false;
         }
-        let current_folder = folder_key(&current);
-        let Some(index) = folders.iter().position(|folder| folder == &current_folder) else {
+        let Some(current_folder) = current.parent() else {
+            return false;
+        };
+        let Some(index) = folders.iter().position(|folder| folder == current_folder) else {
             return false;
         };
         let next_index = if direction < 0 {
@@ -312,14 +350,15 @@ impl Slideshow {
             (index + 1) % folders.len()
         };
         let target = folders[next_index].clone();
-        let Some(next_slide) = recursive_slides
+        let Some(next_slide) = recursive_items
             .iter()
-            .position(|slide| folder_key(slide).as_str() == target.as_str())
+            .position(|item| item.path.parent() == Some(target.as_path()))
         else {
             return false;
         };
         self.config.recursive = true;
         self.slides = recursive_slides;
+        self.items = recursive_items;
         self.index = next_slide;
         self.elapsed = Duration::ZERO;
         true
@@ -397,46 +436,62 @@ impl Slideshow {
     /// picture when it still exists. Returns true when the current picture
     /// changed (so the caller should redraw and re-decode it).
     pub fn rescan(&mut self) -> bool {
-        let before = self.current().map(str::to_string);
-        self.slides = visible_slides(
-            &self.folder,
-            &self.config,
-            library::scan(&self.folder, self.config.recursive),
-        );
-        self.index = match before
-            .as_ref()
-            .and_then(|name| self.slides.iter().position(|slide| slide == name))
-        {
+        let before = self.current_path();
+        self.rebuild();
+        self.index = match before.as_ref().and_then(|path| {
+            self.items
+                .iter()
+                .position(|item| item.path.as_path() == path.as_path())
+        }) {
             Some(index) => index,
             None => self.index.min(self.slides.len().saturating_sub(1)),
         };
-        self.current().map(str::to_string) != before
+        self.current_path() != before
     }
 
     /// Settings worth writing to disk: `last` follows the shown picture.
     pub fn save(&mut self) -> Result<(), String> {
-        self.config.last = self.current().map(str::to_string);
+        self.config.folder = Some(self.folder.clone());
+        self.config.folders = self.folders.clone();
+        self.config.last = if self.folders.len() > 1 {
+            self.current_path()
+                .map(|path| path.to_string_lossy().into_owned())
+        } else {
+            self.current().map(str::to_string)
+        };
         self.config
             .save(&self.config_path)
             .map_err(|error| format!("Could not save settings: {error}"))
     }
 
+    fn folder_label(&self) -> String {
+        if self.folders.len() > 1 {
+            return format!("{} folders", self.folders.len());
+        }
+        self.folder
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.folder.display().to_string())
+    }
+
     pub fn caption(&self) -> String {
         match self.current() {
             Some(name) => name.to_string(),
+            None if self.config.favourites_only && self.folders.len() > 1 => {
+                "No favourites in these folders. Press Shift+F to show all media.".into()
+            }
             None if self.config.favourites_only => {
                 "No favourites in this folder. Press Shift+F to show all media.".into()
+            }
+            None if self.folders.len() > 1 => {
+                format!("No pictures or videos in {} folders", self.folders.len())
             }
             None => format!("No pictures or videos in {}", self.folder.display()),
         }
     }
 
     pub fn folder_text(&self) -> String {
-        let shown = self
-            .folder
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| self.folder.display().to_string());
+        let shown = self.folder_label();
         if self.slides.is_empty() {
             if self.config.favourites_only {
                 format!("{shown} · no favourites")
@@ -455,6 +510,75 @@ impl Slideshow {
             format!("{} / {}", self.index + 1, self.slides.len())
         }
     }
+
+    fn collect(&self, recursive: bool) -> (Vec<String>, Vec<Slide>) {
+        let mut slides = Vec::new();
+        let mut items = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for root in &self.folders {
+            for relative in library::scan(root, recursive) {
+                let path = root.join(&relative);
+                if self.config.favourites_only && !self.config.favourites.contains(&path) {
+                    continue;
+                }
+                if !seen.insert(path.clone()) {
+                    continue;
+                }
+                slides.push(relative.clone());
+                items.push(Slide {
+                    path,
+                    root: root.clone(),
+                    relative,
+                });
+            }
+        }
+        (slides, items)
+    }
+
+    fn rebuild(&mut self) {
+        let (slides, items) = self.collect(self.config.recursive);
+        self.slides = slides;
+        self.items = items;
+        if self.index >= self.slides.len() {
+            self.index = self.slides.len().saturating_sub(1);
+        }
+    }
+
+    /// Add folders to the combined slideshow, preserving the current item when possible.
+    pub fn add_folders(&mut self, folders: Vec<PathBuf>) -> Result<bool, String> {
+        let mut additions = Vec::new();
+        for folder in folders {
+            if !folder.is_dir() {
+                return Err(format!("Not a folder: {}", folder.display()));
+            }
+            let folder = std::fs::canonicalize(&folder).unwrap_or(folder);
+            if !self.folders.contains(&folder) && !additions.contains(&folder) {
+                additions.push(folder);
+            }
+        }
+        if additions.is_empty() {
+            return Ok(false);
+        }
+
+        let previous = self.current_path();
+        self.folders.extend(additions.iter().cloned());
+        self.rebuild();
+        if let Some(index) = previous.as_ref().and_then(|path| {
+            self.items
+                .iter()
+                .position(|item| item.path.as_path() == path.as_path())
+        }) {
+            self.index = index;
+        } else if let Some(index) = self
+            .items
+            .iter()
+            .position(|item| additions.contains(&item.root))
+        {
+            self.index = index;
+        }
+        self.elapsed = Duration::ZERO;
+        Ok(true)
+    }
 }
 
 /// Command-line folder/interval overrides for `Slideshow::load`.
@@ -464,21 +588,33 @@ pub struct Options {
     pub interval: Option<u32>,
 }
 
-fn visible_slides(folder: &Path, config: &Config, slides: Vec<String>) -> Vec<String> {
-    if !config.favourites_only {
-        return slides;
+fn normalized_folders(config: &Config) -> (PathBuf, Vec<PathBuf>) {
+    let primary = config
+        .folder
+        .clone()
+        .or_else(|| config.folders.first().cloned())
+        .unwrap_or_else(config::default_pictures_dir);
+    let primary = std::fs::canonicalize(&primary).unwrap_or(primary);
+    let mut folders = if config.folders.is_empty() {
+        vec![primary.clone()]
+    } else {
+        config
+            .folders
+            .iter()
+            .cloned()
+            .map(|folder| std::fs::canonicalize(&folder).unwrap_or(folder))
+            .collect()
+    };
+    if !folders.contains(&primary) {
+        folders.insert(0, primary.clone());
     }
-    slides
-        .into_iter()
-        .filter(|slide| config.favourites.contains(&folder.join(slide.as_str())))
-        .collect()
-}
-
-fn folder_key(relative: &str) -> String {
-    Path::new(relative)
-        .parent()
-        .map(|parent| parent.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    let mut unique = Vec::new();
+    for folder in folders {
+        if !unique.contains(&folder) {
+            unique.push(folder);
+        }
+    }
+    (primary, unique)
 }
 
 /// `150` → `"2:30"` for the interval button.
@@ -491,10 +627,10 @@ pics — a slideshow for an Omarchy desktop
 
 Usage: pics [FOLDER] [--interval SECONDS]
 
-Shows pictures and videos from FOLDER (default ~/Pictures, or the saved folder).
+Shows pictures and videos from FOLDER (default ~/Pictures, or the saved folders).
 FOLDER is saved for next time, as is --interval. 2 to 3 minutes is the
 default interval for pictures. Videos up to 100 MB play with sound; larger
-videos are skipped.
+videos are skipped. Press O to combine additional folders in the folder browser.
 
 Shortcuts:
   Left / Right    previous / next picture or video (also P / N)
@@ -508,6 +644,7 @@ Shortcuts:
   F               favourite / unfavourite the current photo or video
   Shift+F         favourites-only slideshow on / off
   I               fit (letterbox) or cover (crop) the window
+  O               folder browser: Space marks, Enter adds/opens, Esc cancels
   + / =           longer interval (30s, 1m, 2m, 3m, 5m, 10m)
   - / _           shorter interval
   F1              caption strip with edge arrows
@@ -992,6 +1129,78 @@ mod tests {
         assert!(show.folder_text().contains("empty"));
         assert!(show.caption().contains("No pictures or videos in"));
         assert!(!show.step(1));
+    }
+
+    #[test]
+    fn combined_folders_scan_save_and_resume_absolute_position() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        fs::write(first.path().join("a.png"), b"").unwrap();
+        fs::write(second.path().join("b.png"), b"").unwrap();
+        fs::write(second.path().join("c.mp4"), b"").unwrap();
+        let mut show = slideshow_in(first.path());
+
+        assert!(show.add_folders(vec![second.path().to_path_buf()]).unwrap());
+        assert_eq!(show.folders.len(), 2);
+        assert_eq!(show.slides.len(), 3);
+        assert_eq!(show.current_path(), Some(first.path().join("a.png")));
+        assert!(show.step(1));
+        assert_eq!(show.current_path(), Some(second.path().join("b.png")));
+        assert!(
+            !show.add_folders(vec![second.path().to_path_buf()]).unwrap(),
+            "adding an existing root is a no-op"
+        );
+
+        show.save().unwrap();
+        let saved = Config::load(&first.path().join("config.json"));
+        assert_eq!(saved.folders, vec![first.path(), second.path()]);
+        assert!(Path::new(saved.last.as_deref().unwrap()).is_absolute());
+
+        let resumed = Slideshow::load(first.path().join("config.json"), Options::default());
+        assert_eq!(resumed.folders, vec![first.path(), second.path()]);
+        assert_eq!(resumed.current_path(), Some(second.path().join("b.png")));
+    }
+
+    #[test]
+    fn overlapping_roots_do_not_duplicate_media() {
+        let container = tempfile::tempdir().unwrap();
+        let nested = container.path().join("nested");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("a.png"), b"").unwrap();
+        fs::write(container.path().join("b.png"), b"").unwrap();
+        let mut show = slideshow_in(&nested);
+        show.toggle_recursive();
+
+        assert!(
+            show.add_folders(vec![container.path().to_path_buf()])
+                .unwrap()
+        );
+        assert_eq!(show.slides.len(), 2);
+        assert_eq!(
+            show.items
+                .iter()
+                .map(|item| item.path.clone())
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn favourites_filter_applies_to_every_combined_root() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        fs::write(first.path().join("a.png"), b"").unwrap();
+        fs::write(second.path().join("b.png"), b"").unwrap();
+        let mut show = slideshow_in(first.path());
+        show.add_folders(vec![second.path().to_path_buf()]).unwrap();
+        show.step(1);
+        show.toggle_favourite();
+        show.toggle_favourites_only();
+
+        assert_eq!(show.slides.len(), 1);
+        assert_eq!(show.current_path(), Some(second.path().join("b.png")));
+        assert!(show.current_is_favourite());
     }
 
     #[test]

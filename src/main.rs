@@ -1,13 +1,15 @@
 use fs2::FileExt;
 use notify::{RecursiveMode, Watcher};
+use pics::browser::FolderBrowser;
 use pics::config;
 use pics::decode::{self, Pixels};
 use pics::library;
 use pics::playback::{self, Options, Slideshow};
 use pics::theme::{self, Palette};
 use pics::video;
-use slint::{ComponentHandle, Image, Timer};
+use slint::{ComponentHandle, Image, ModelRc, Timer, VecModel};
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -199,6 +201,7 @@ struct View {
     video: Option<VideoPlayback>,
     video_failed: Option<PathBuf>,
     muted: bool,
+    browser: FolderBrowser,
 }
 
 impl View {
@@ -209,6 +212,7 @@ impl View {
             video: None,
             video_failed: None,
             muted: false,
+            browser: FolderBrowser::default(),
         }
     }
 }
@@ -281,10 +285,11 @@ fn should_reload_theme(event: &notify::Event, watched_path: &Path) -> bool {
     })
 }
 
-/// Watches the pictures folder; any change only raises a flag that the timer
-/// debounces before rescanning.
-fn watch_folder(
-    folder: &Path,
+/// Watch every combined slideshow root. Any change only raises a flag that the
+/// timer debounces before rescanning. Missing saved roots are ignored until
+/// they exist; an explicitly supplied command-line root is validated in `run`.
+fn watch_folders(
+    folders: &[PathBuf],
     dirty: Arc<AtomicBool>,
 ) -> Result<notify::RecommendedWatcher, String> {
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -297,9 +302,14 @@ fn watch_folder(
         dirty.store(true, Ordering::SeqCst);
     })
     .map_err(|error| format!("Could not watch pictures: {error}"))?;
-    watcher
-        .watch(folder, RecursiveMode::Recursive)
-        .map_err(|error| format!("Could not watch {}: {error}", folder.display()))?;
+    let mut watched = BTreeSet::new();
+    for folder in folders {
+        if folder.is_dir() && watched.insert(folder.clone()) {
+            watcher
+                .watch(folder, RecursiveMode::Recursive)
+                .map_err(|error| format!("Could not watch {}: {error}", folder.display()))?;
+        }
+    }
     Ok(watcher)
 }
 
@@ -377,7 +387,11 @@ fn run(options: Options) -> Result<(), String> {
     let _theme_watcher = watch_theme(&window, theme_path)?;
 
     let dirty = Arc::new(AtomicBool::new(false));
-    let _folder_watcher = watch_folder(&slideshow.borrow().folder, dirty.clone())?;
+    let folder_watcher = Rc::new(RefCell::new(Some(watch_folders(
+        &slideshow.borrow().folders,
+        dirty.clone(),
+    )?)));
+    let watched_folders = Rc::new(RefCell::new(slideshow.borrow().folders.clone()));
 
     let wheels = Rc::new(RefCell::new(Wheels::new()));
     render(&window, &slideshow.borrow(), &view.borrow());
@@ -393,12 +407,28 @@ fn run(options: Options) -> Result<(), String> {
         let view = view.clone();
         let wheels = wheels.clone();
         let dirty = dirty.clone();
+        let folder_watcher = folder_watcher.clone();
+        let watched_folders = watched_folders.clone();
         timer.start(slint::TimerMode::Repeated, TICK, move || {
             let Some(window) = window_weak.upgrade() else {
                 return;
             };
             let mut slideshow = slideshow.borrow_mut();
             let mut view = view.borrow_mut();
+
+            // Adding marked folders creates new roots. Replace the watcher so
+            // changes in every combined folder trigger the normal rescan path.
+            let folders_changed =
+                watched_folders.borrow().as_slice() != slideshow.folders.as_slice();
+            if folders_changed {
+                match watch_folders(&slideshow.folders, dirty.clone()) {
+                    Ok(watcher) => {
+                        *folder_watcher.borrow_mut() = Some(watcher);
+                        *watched_folders.borrow_mut() = slideshow.folders.clone();
+                    }
+                    Err(error) => view.status = error,
+                }
+            }
 
             // Debounce the folder watcher: a burst of events (saving a file
             // writes many times) turns into one rescan, a fixed delay after
@@ -695,6 +725,96 @@ fn wire(
         true
     });
 
+    macro_rules! on_browser {
+        ($setter:ident, ($($arg:ident),*), |$browser:ident| $body:expr) => {{
+            let slideshow = slideshow.clone();
+            let view = view.clone();
+            let window_weak = window.as_weak();
+            window.$setter(move |$($arg),*| {
+                let Some(window) = window_weak.upgrade() else {
+                    return;
+                };
+                let slideshow = slideshow.borrow();
+                let mut view = view.borrow_mut();
+                {
+                    let $browser = &mut view.browser;
+                    $body
+                }
+                refresh_browser(&window, &slideshow, &view);
+            });
+        }};
+    }
+
+    on_browser!(on_close_browser, (), |browser| browser.close());
+    on_browser!(on_browser_move, (delta), |browser| browser
+        .move_cursor(delta));
+    on_browser!(on_browser_open, (), |browser| {
+        browser.descend();
+    });
+    on_browser!(on_browser_parent, (), |browser| {
+        browser.go_parent();
+    });
+    on_browser!(on_browser_toggle_mark, (), |browser| browser.toggle_mark());
+    on_browser!(on_browser_select, (index), |browser| {
+        browser.select(index.max(0) as usize);
+    });
+
+    let window_weak = window.as_weak();
+    let open_slideshow = slideshow.clone();
+    let open_view = view.clone();
+    window.on_open_browser(move || {
+        let Some(window) = window_weak.upgrade() else {
+            return;
+        };
+        let start = open_slideshow.borrow().browser_folder();
+        let mut view = open_view.borrow_mut();
+        view.browser = FolderBrowser::new(start);
+        let slideshow = open_slideshow.borrow();
+        refresh_browser(&window, &slideshow, &view);
+    });
+
+    let window_weak = window.as_weak();
+    let apply_slideshow = slideshow.clone();
+    let apply_view = view.clone();
+    let apply_wheels = wheels.clone();
+    window.on_browser_apply(move || {
+        let Some(window) = window_weak.upgrade() else {
+            return;
+        };
+        let mut slideshow = apply_slideshow.borrow_mut();
+        let mut view = apply_view.borrow_mut();
+        let marked = view.browser.marked_folders();
+        if marked.is_empty() {
+            view.browser.status = "Mark folders with Space first.".into();
+            refresh_browser(&window, &slideshow, &view);
+            return;
+        }
+
+        let previous = slideshow.current_path();
+        match slideshow.add_folders(marked) {
+            Ok(true) => {
+                view.browser.close();
+                if previous != slideshow.current_path() {
+                    apply_wheels.borrow_mut().invalidate();
+                }
+                view.status.clear();
+                if let Err(error) = slideshow.save() {
+                    view.status = error;
+                }
+                sync_video(&window, &mut slideshow, &mut view);
+                refresh_browser(&window, &slideshow, &view);
+            }
+            Ok(false) => {
+                view.browser.status = "Those folders are already included.".into();
+                refresh_browser(&window, &slideshow, &view);
+            }
+            Err(error) => {
+                view.browser.status = error;
+                refresh_browser(&window, &slideshow, &view);
+            }
+        }
+    });
+
     let window_weak = window.as_weak();
     let rotate_slideshow = slideshow.clone();
     let rotate_view = view.clone();
@@ -883,12 +1003,38 @@ fn focus_keys(window: &PicsWindow) {
     }
 }
 
+/// Copy the filesystem-only browser state into Slint's row model.
+fn sync_browser(window: &PicsWindow, browser: &FolderBrowser) {
+    let rows = browser
+        .entries
+        .iter()
+        .map(|entry| BrowserRow {
+            name: entry.name.clone().into(),
+            path: entry.path.to_string_lossy().into_owned().into(),
+            marked: browser.marked.contains(&entry.path),
+            is_dir: entry.is_dir,
+            is_parent: entry.is_parent,
+        })
+        .collect::<Vec<_>>();
+    window.set_browser_entries(ModelRc::new(VecModel::from(rows)));
+    window.set_browser_cursor(browser.cursor as i32);
+    window.set_browser_path(browser.dir.to_string_lossy().into_owned().into());
+    window.set_browser_mark_count(browser.marked_folders().len() as i32);
+    window.set_browser_status(browser.status.as_str().into());
+    window.set_browser_visible(browser.visible);
+}
+
+fn refresh_browser(window: &PicsWindow, slideshow: &Slideshow, view: &View) {
+    sync_browser(window, &view.browser);
+    render(window, slideshow, view);
+}
+
 /// Update the cheap parts of the window (everything except the pixels).
 fn render(window: &PicsWindow, slideshow: &Slideshow, view: &View) {
     window.set_folder_text(slideshow.folder_text().into());
     window.set_position_text(slideshow.position_text().into());
     window.set_caption(caption_to_show(slideshow, view).into());
-    window.set_picture_name(slideshow.current().unwrap_or("").into());
+    window.set_picture_name(slideshow.display_name().into());
     window.set_playing(slideshow.playing);
     window.set_interval_text(playback::mmss(slideshow.config.interval_secs).into());
     window.set_progress(slideshow.progress());
@@ -932,6 +1078,7 @@ fn caption_to_show(slideshow: &Slideshow, view: &View) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::Model;
     use slint::platform::Key;
 
     fn test_window() -> (
@@ -1351,6 +1498,81 @@ mod tests {
         press(&window, "u");
         assert!(picture.exists());
         assert_eq!(slideshow.borrow().current(), Some("a.png"));
+    }
+
+    #[test]
+    fn folder_browser_opens_with_o_and_escape_cancels() {
+        let (window, slideshow, _view, directory) = test_window();
+        std::fs::create_dir(directory.path().join("alpha")).unwrap();
+        std::fs::write(directory.path().join("alpha/nested.png"), b"").unwrap();
+
+        press(&window, "o");
+        assert!(window.get_browser_visible());
+        assert_eq!(window.get_browser_entries().row_count(), 2);
+        assert_eq!(
+            slideshow.borrow().current_path(),
+            Some(directory.path().join("a.png"))
+        );
+
+        press(&window, Key::DownArrow);
+        assert_eq!(window.get_browser_cursor(), 1);
+        press(&window, Key::Space);
+        assert_eq!(window.get_browser_mark_count(), 1);
+        press(&window, Key::Escape);
+
+        assert!(!window.get_browser_visible());
+        assert_eq!(slideshow.borrow().folders.len(), 1);
+        assert_eq!(
+            slideshow.borrow().current_path(),
+            Some(directory.path().join("a.png"))
+        );
+    }
+
+    #[test]
+    fn folder_browser_marks_and_combines_multiple_folders() {
+        let (window, slideshow, _view, directory) = test_window();
+        for folder in ["alpha", "beta"] {
+            std::fs::create_dir(directory.path().join(folder)).unwrap();
+            std::fs::write(directory.path().join(folder).join("nested.png"), b"").unwrap();
+        }
+
+        press(&window, "O");
+        press(&window, Key::DownArrow);
+        press(&window, Key::Space);
+        press(&window, Key::Space);
+        assert_eq!(window.get_browser_mark_count(), 2);
+        press(&window, Key::Return);
+
+        assert!(!window.get_browser_visible());
+        assert_eq!(slideshow.borrow().folders.len(), 3);
+        assert_eq!(slideshow.borrow().slides.len(), 5);
+        assert_eq!(
+            slideshow.borrow().current_path(),
+            Some(directory.path().join("a.png"))
+        );
+        let saved = config::Config::load(&directory.path().join("config.json"));
+        assert_eq!(saved.folders.len(), 3);
+    }
+
+    #[test]
+    fn folder_browser_enter_opens_and_left_goes_back() {
+        let (window, _slideshow, _view, directory) = test_window();
+        std::fs::create_dir(directory.path().join("alpha")).unwrap();
+
+        press(&window, "o");
+        press(&window, Key::DownArrow);
+        press(&window, Key::Return);
+        assert!(window.get_browser_visible());
+        assert_eq!(
+            PathBuf::from(window.get_browser_path().as_str()),
+            directory.path().join("alpha")
+        );
+        press(&window, Key::LeftArrow);
+        assert_eq!(
+            PathBuf::from(window.get_browser_path().as_str()),
+            directory.path()
+        );
+        press(&window, Key::Escape);
     }
 
     fn test_wheels() -> (

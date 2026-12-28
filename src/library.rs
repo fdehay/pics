@@ -112,6 +112,11 @@ fn natural_key(value: &str) -> Vec<NatPart> {
     parts
 }
 
+/// Compare file or folder names using the same natural ordering as scans.
+pub fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
+    natural_key(a).cmp(&natural_key(b))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum NatPart {
     Text(char),

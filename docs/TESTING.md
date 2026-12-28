@@ -28,6 +28,9 @@ The suite currently covers:
 - Interval cycling in both directions (`+`/`-`) and `mmss` formatting.
 - Saving and resuming the same picture and interval; rescan staying on the
   current picture or clamping when it is deleted.
+- Combined folder roots, overlapping-root deduplication, absolute resume paths,
+  favourites across roots, and browser navigation/marking/cancellation through
+  the real Slint window.
 - Immediate Delete/SUPPR/Enter deletion, the Undo button and **U** shortcut,
   single-step/no-clobber restoration, favourite-flag restoration, and undo after navigation.
   Deletion and rotation keep the last good frame while the next one decodes;
@@ -52,6 +55,19 @@ The suite currently covers:
 - Favourites for photos and videos, persistence, filtering, empty favourites
   mode, unfavouriting, deletion cleanup, and the **F**/**Shift+F**/**I** shortcuts
   through the real Slint window-event path.
+
+## Combined-folder manual checks
+
+Use two temporary folders with different images. Start `pics` in the first,
+press **O**, mark a folder in the second with **Space**, and press **Enter**.
+The position count should include both roots, the current image should remain
+active, and `config.json` should contain both absolute roots. Restart and check
+that the same folders and `last` image resume. Reopen **O**, mark a folder, and
+press **Escape**; the roots and current image must remain unchanged.
+
+This flow was verified in an isolated live window on 2026-12-28: adding a
+second root saved both absolute paths, a new image in that root appeared as
+slide **2 / 2**, and cancelling a later marked browser session changed nothing.
 
 ## HEIC manual checks
 
@@ -88,6 +104,11 @@ wtype -k r                  # rotate current picture (use a temp folder)
 wtype -k f                  # favourite / unfavourite current media
 wtype -M shift -k f         # favourites-only (physical Shift+F is more reliable)
 wtype -k i                  # fit / cover
+wtype -k o                  # open folder browser
+wtype -k Down               # move browser cursor
+wtype -k space              # mark highlighted folder
+wtype -k Return             # add marked folders, or open when none are marked
+wtype -k Escape             # cancel browser (playback toggle when closed)
 ```
 
 Notes from the live run:

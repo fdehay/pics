@@ -9,20 +9,23 @@ pub const DEFAULT_INTERVAL: u32 = 150;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Folder that is displayed. `None` uses the default pictures folder.
+    /// Primary folder that is displayed. `None` uses the default pictures folder.
     pub folder: Option<PathBuf>,
+    /// All folders combined into the slideshow. Empty means use `folder` only.
+    pub folders: Vec<PathBuf>,
     /// Seconds between automatic changes.
     pub interval_secs: u32,
     /// Whether the timer advances the picture.
     pub autoplay: bool,
     /// Whether sub-folders are scanned too.
     pub recursive: bool,
-    /// Last picture shown, as a file name relative to the folder.
+    /// Last picture shown, relative to the primary folder for one root or an
+    /// absolute path when multiple roots are combined.
     pub last: Option<String>,
     /// Favourite media paths. Absolute paths keep favourites associated with
     /// the right folder when another folder is opened.
     pub favourites: Vec<PathBuf>,
-    /// Show only favourite media in the current folder.
+    /// Show only favourite media in the combined slideshow.
     pub favourites_only: bool,
 }
 
@@ -30,6 +33,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             folder: None,
+            folders: Vec::new(),
             interval_secs: DEFAULT_INTERVAL,
             autoplay: true,
             recursive: false,
@@ -62,7 +66,10 @@ impl Config {
     }
 
     pub fn folder(&self) -> PathBuf {
-        self.folder.clone().unwrap_or_else(default_pictures_dir)
+        self.folder
+            .clone()
+            .or_else(|| self.folders.first().cloned())
+            .unwrap_or_else(default_pictures_dir)
     }
 }
 
@@ -139,6 +146,7 @@ mod tests {
         assert!(config.autoplay);
         assert!(!config.recursive);
         assert!(config.last.is_none());
+        assert!(config.folders.is_empty());
         assert!(config.favourites.is_empty());
         assert!(!config.favourites_only);
     }
@@ -167,6 +175,7 @@ mod tests {
         let path = directory.path().join("nested/config.json");
         let config = Config {
             folder: Some("/tmp/pics".into()),
+            folders: vec![PathBuf::from("/tmp/pics"), PathBuf::from("/tmp/other")],
             interval_secs: 180,
             autoplay: false,
             recursive: true,
