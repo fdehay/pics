@@ -128,7 +128,8 @@ no favourites in the current folder, the empty state tells the user to press
   pictures dir). A folder given on the command line is canonicalized so the
   setting does not depend on the directory the next launch happens in.
 - `folders` defaults to empty for older settings, meaning use `folder` alone.
-  Saved roots are canonicalized when loaded and deduplicated.
+  Roots are deduplicated; command-line and newly added roots are canonicalized
+  without rewriting existing saved paths (which preserves symlink favourites).
 - `interval_secs` is clamped to 5–3600 on load and on the command line; the
   default is 150 (two and a half minutes, "a couple of minutes").
 - `recursive` includes nested folders when enabled. The footer **Subfolders**

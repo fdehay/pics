@@ -594,16 +594,10 @@ fn normalized_folders(config: &Config) -> (PathBuf, Vec<PathBuf>) {
         .clone()
         .or_else(|| config.folders.first().cloned())
         .unwrap_or_else(config::default_pictures_dir);
-    let primary = std::fs::canonicalize(&primary).unwrap_or(primary);
     let mut folders = if config.folders.is_empty() {
         vec![primary.clone()]
     } else {
-        config
-            .folders
-            .iter()
-            .cloned()
-            .map(|folder| std::fs::canonicalize(&folder).unwrap_or(folder))
-            .collect()
+        config.folders.clone()
     };
     if !folders.contains(&primary) {
         folders.insert(0, primary.clone());
@@ -1201,6 +1195,27 @@ mod tests {
         assert_eq!(show.slides.len(), 1);
         assert_eq!(show.current_path(), Some(second.path().join("b.png")));
         assert!(show.current_is_favourite());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_symlink_root_preserves_favourite_paths() {
+        let actual = tempfile::tempdir().unwrap();
+        let links = tempfile::tempdir().unwrap();
+        let link = links.path().join("pictures-link");
+        std::os::unix::fs::symlink(actual.path(), &link).unwrap();
+        fs::write(actual.path().join("a.png"), b"").unwrap();
+        let config_path = link.join("config.json");
+        let config = Config {
+            folder: Some(link.clone()),
+            favourites: vec![link.join("a.png")],
+            ..Config::default()
+        };
+        config.save(&config_path).unwrap();
+
+        let show = Slideshow::load(config_path, Options::default());
+        assert!(show.current_is_favourite());
+        assert_eq!(show.current_path(), Some(link.join("a.png")));
     }
 
     #[test]
