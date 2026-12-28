@@ -3,8 +3,9 @@
 // Layout: slim header (app name, centered picture name, position), the picture itself, and a
 // footer bar with play/pause, previous, next, interval, progress, subfolder,
 // fit and caption toggles. Keys: Left/Right (P/N), Delete/SUPPR/Enter (twice to delete),
-// Space/Esc (playback), M (video mute), S (subfolders), R (rotate), F, +/-, F1, H,
-// q or Ctrl+Q/W (quit). Mouse wheel over the media also steps previous/next.
+// Space/Esc (playback), M (video mute), S (subfolders), R (rotate), F (favourite),
+// Shift+F (favourites only), I (fit), +/-, F1, H, q or Ctrl+Q/W (quit).
+// Mouse wheel over the media also steps previous/next.
 
 component GlyphButton inherits Rectangle {
     in property <string> glyph;
@@ -46,6 +47,7 @@ export component PicsWindow inherits Window {
     in property <color> theme-selection: #3a3a40;
     in property <color> theme-accent: #ffd60a;
     in property <color> theme-accent-foreground: #000000;
+    in property <color> theme-yellow: #e0af68;
     in property <color> theme-lighter-background: #24283b;
 
     in property <image> current-image;
@@ -62,6 +64,8 @@ export component PicsWindow inherits Window {
     in property <bool> is-video: false;
     in property <bool> muted: false;
     in property <bool> recursive: false;
+    in property <bool> favourite: false;
+    in property <bool> favourites-only: false;
     in property <float> video-progress: 0;
     in property <bool> playing;
     // "2:00" style rendering of the interval, formatted in Rust.
@@ -82,6 +86,8 @@ export component PicsWindow inherits Window {
     callback toggle-play;
     callback toggle-mute;
     callback toggle-recursive;
+    callback toggle-favourite;
+    callback toggle-favourites-only;
     callback rotate-current;
     callback cycle-interval;
     callback shorten-interval;
@@ -115,13 +121,19 @@ export component PicsWindow inherits Window {
                 Text {
                     width: 100%;
                     height: 100%;
-                    text: root.picture-name != "" ? root.picture-name : root.folder-text;
-                    color: root.theme-foreground;
+                    text: (root.favourite ? "★ " : "") + (root.picture-name != "" ? root.picture-name : root.folder-text);
+                    color: root.favourite ? root.theme-yellow : root.theme-foreground;
                     font-size: 12px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     overflow: elide;
                 }
+            }
+            if root.favourites-only: Text {
+                text: "★ Favs";
+                color: root.theme-yellow;
+                font-size: 11px;
+                vertical-alignment: center;
             }
             if root.is-video: Text {
                 text: "M Mute";
@@ -425,7 +437,13 @@ export component PicsWindow inherits Window {
             } else if event.text == Key.Space {
                 root.toggle-play();
                 accept
+            } else if (event.text == "f" || event.text == "F") && event.modifiers.shift {
+                root.toggle-favourites-only();
+                accept
             } else if event.text == "f" || event.text == "F" {
+                root.toggle-favourite();
+                accept
+            } else if event.text == "i" || event.text == "I" {
                 root.toggle-fit();
                 accept
             } else if event.text == Key.F1 {

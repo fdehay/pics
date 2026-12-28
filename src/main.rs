@@ -232,6 +232,7 @@ impl View {
 fn apply_palette(window: &PicsWindow, palette: &Palette) {
     window.set_theme_accent(palette.accent.to_slint());
     window.set_theme_accent_foreground(palette.accent_foreground.to_slint());
+    window.set_theme_yellow(palette.yellow.to_slint());
     window.set_theme_background(palette.background.to_slint());
     window.set_theme_foreground(palette.foreground.to_slint());
     window.set_theme_selection(palette.selection.to_slint());
@@ -723,6 +724,11 @@ fn wire(
         show.toggle_recursive();
         true
     });
+    on_change!(on_toggle_favourite, |show| show.toggle_favourite());
+    on_change!(on_toggle_favourites_only, |show| {
+        show.toggle_favourites_only();
+        true
+    });
 
     let window_weak = window.as_weak();
     let rotate_slideshow = slideshow.clone();
@@ -914,6 +920,8 @@ fn render(window: &PicsWindow, slideshow: &Slideshow, view: &View) {
     window.set_is_video(is_video);
     window.set_muted(view.muted);
     window.set_recursive(slideshow.config.recursive);
+    window.set_favourite(slideshow.current_is_favourite());
+    window.set_favourites_only(slideshow.config.favourites_only);
     window.set_video_progress(if is_video {
         view.video
             .as_ref()
@@ -988,6 +996,19 @@ mod tests {
         window
             .window()
             .dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+    }
+
+    fn shift_press(window: &PicsWindow, text: impl Into<slint::SharedString>) {
+        let shift: slint::SharedString = slint::platform::Key::Shift.into();
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                text: shift.clone(),
+            });
+        press(window, text);
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: shift });
     }
 
     fn scroll(window: &PicsWindow, delta_y: f32) {
@@ -1100,6 +1121,36 @@ mod tests {
         assert_eq!(saved.last.as_deref(), Some("a.png"));
         let pixels = decode::decode(&original).unwrap();
         assert_eq!((pixels.width, pixels.height), (1, 2));
+    }
+
+    #[test]
+    fn favourite_shortcuts_and_fit_key() {
+        let (window, slideshow, _view, directory) = test_window();
+        assert!(!window.get_favourite());
+
+        press(&window, "f");
+        assert!(window.get_favourite());
+        assert!(slideshow.borrow().current_is_favourite());
+        assert!(
+            config::Config::load(&directory.path().join("config.json"))
+                .favourites
+                .contains(&directory.path().join("a.png"))
+        );
+
+        shift_press(&window, "F");
+        assert!(window.get_favourites_only());
+        assert_eq!(slideshow.borrow().slides, vec!["a.png"]);
+        shift_press(&window, "F");
+        assert!(!window.get_favourites_only());
+        assert_eq!(slideshow.borrow().slides.len(), 3);
+
+        press(&window, "i");
+        assert!(window.get_fit_mode());
+        press(&window, "i");
+        assert!(!window.get_fit_mode());
+
+        press(&window, "f");
+        assert!(!window.get_favourite());
     }
 
     #[test]

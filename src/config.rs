@@ -19,6 +19,11 @@ pub struct Config {
     pub recursive: bool,
     /// Last picture shown, as a file name relative to the folder.
     pub last: Option<String>,
+    /// Favourite media paths. Absolute paths keep favourites associated with
+    /// the right folder when another folder is opened.
+    pub favourites: Vec<PathBuf>,
+    /// Show only favourite media in the current folder.
+    pub favourites_only: bool,
 }
 
 impl Default for Config {
@@ -29,6 +34,8 @@ impl Default for Config {
             autoplay: true,
             recursive: false,
             last: None,
+            favourites: Vec::new(),
+            favourites_only: false,
         }
     }
 }
@@ -132,6 +139,8 @@ mod tests {
         assert!(config.autoplay);
         assert!(!config.recursive);
         assert!(config.last.is_none());
+        assert!(config.favourites.is_empty());
+        assert!(!config.favourites_only);
     }
 
     #[test]
@@ -162,6 +171,8 @@ mod tests {
             autoplay: false,
             recursive: true,
             last: Some("a.jpg".into()),
+            favourites: vec![PathBuf::from("/tmp/pics/a.jpg")],
+            favourites_only: true,
         };
         config.save(&path).unwrap();
         assert_eq!(Config::load(&path), config);

@@ -33,7 +33,7 @@ impl Slideshow {
             config.interval_secs = interval.clamp(MIN_INTERVAL, MAX_INTERVAL);
         }
         let folder = config.folder();
-        let slides = library::scan(&folder, config.recursive);
+        let slides = visible_slides(&folder, &config, library::scan(&folder, config.recursive));
         let index = config
             .last
             .as_ref()
@@ -64,6 +64,50 @@ impl Slideshow {
         self.current().map(|relative| self.folder.join(relative))
     }
 
+    pub fn current_is_favourite(&self) -> bool {
+        self.current_path()
+            .is_some_and(|path| self.is_favourite_path(&path))
+    }
+
+    fn is_favourite_path(&self, path: &Path) -> bool {
+        self.config
+            .favourites
+            .iter()
+            .any(|favourite| favourite == path)
+    }
+
+    /// Favourite or unfavourite the current photo or video. In favourites-only
+    /// mode, removing the current favourite selects the next remaining one.
+    pub fn toggle_favourite(&mut self) -> bool {
+        let Some(relative) = self.current().map(str::to_string) else {
+            return false;
+        };
+        let path = self.folder.join(&relative);
+        if self.config.favourites.contains(&path) {
+            self.config
+                .favourites
+                .retain(|favourite| favourite != &path);
+        } else {
+            self.config.favourites.push(path);
+        }
+        self.config.favourites.sort();
+        self.rescan();
+        self.elapsed = Duration::ZERO;
+        true
+    }
+
+    /// Switch between all media and only the saved favourites.
+    pub fn toggle_favourites_only(&mut self) {
+        let current_was_favourite = self.current_is_favourite();
+        self.config.favourites_only = !self.config.favourites_only;
+        self.rescan();
+        if self.config.favourites_only && !current_was_favourite {
+            // Do not let the old slide's index choose an arbitrary favourite.
+            self.index = 0;
+        }
+        self.elapsed = Duration::ZERO;
+    }
+
     /// Delete the current picture from disk and remove it from the slideshow.
     /// The next picture takes its place, or the previous one when deleting the
     /// last picture. Returns false when there is no current picture.
@@ -74,6 +118,9 @@ impl Slideshow {
         let path = self.folder.join(&relative);
         std::fs::remove_file(&path)
             .map_err(|error| format!("Could not delete {}: {error}", path.display()))?;
+        self.config
+            .favourites
+            .retain(|favourite| favourite != &path);
 
         self.slides.remove(self.index);
         if self.slides.is_empty() {
@@ -93,13 +140,28 @@ impl Slideshow {
         if library::is_video(&path) {
             return Err("Rotation is only available for pictures.".into());
         }
+        let was_favourite = self.is_favourite_path(&path);
         let rotated = crate::rotate::rotate_image(&path)?;
+        if was_favourite && rotated != path {
+            // A fallback copy is the rotated version of the favourite. Move the
+            // flag to that copy rather than leaving two favourites behind.
+            self.config
+                .favourites
+                .retain(|favourite| favourite != &path);
+            if !self.config.favourites.contains(&rotated) {
+                self.config.favourites.push(rotated.clone());
+            }
+        }
         let relative = rotated
             .strip_prefix(&self.folder)
             .map_err(|error| format!("Could not locate rotated picture: {error}"))?
             .to_string_lossy()
             .into_owned();
-        self.slides = library::scan(&self.folder, self.config.recursive);
+        self.slides = visible_slides(
+            &self.folder,
+            &self.config,
+            library::scan(&self.folder, self.config.recursive),
+        );
         self.index = self
             .slides
             .iter()
@@ -136,7 +198,11 @@ impl Slideshow {
         let Some(current) = self.current().map(str::to_string) else {
             return false;
         };
-        let recursive_slides = library::scan(&self.folder, true);
+        let recursive_slides = visible_slides(
+            &self.folder,
+            &self.config,
+            library::scan(&self.folder, true),
+        );
         let mut folders: Vec<String> = recursive_slides
             .iter()
             .map(|slide| folder_key(slide))
@@ -250,7 +316,11 @@ impl Slideshow {
     /// changed (so the caller should redraw and re-decode it).
     pub fn rescan(&mut self) -> bool {
         let before = self.current().map(str::to_string);
-        self.slides = library::scan(&self.folder, self.config.recursive);
+        self.slides = visible_slides(
+            &self.folder,
+            &self.config,
+            library::scan(&self.folder, self.config.recursive),
+        );
         self.index = match before
             .as_ref()
             .and_then(|name| self.slides.iter().position(|slide| slide == name))
@@ -272,6 +342,9 @@ impl Slideshow {
     pub fn caption(&self) -> String {
         match self.current() {
             Some(name) => name.to_string(),
+            None if self.config.favourites_only => {
+                "No favourites in this folder. Press Shift+F to show all media.".into()
+            }
             None => format!("No pictures or videos in {}", self.folder.display()),
         }
     }
@@ -283,7 +356,11 @@ impl Slideshow {
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_else(|| self.folder.display().to_string());
         if self.slides.is_empty() {
-            format!("{shown} · empty")
+            if self.config.favourites_only {
+                format!("{shown} · no favourites")
+            } else {
+                format!("{shown} · empty")
+            }
         } else {
             shown
         }
@@ -303,6 +380,16 @@ impl Slideshow {
 pub struct Options {
     pub folder: Option<PathBuf>,
     pub interval: Option<u32>,
+}
+
+fn visible_slides(folder: &Path, config: &Config, slides: Vec<String>) -> Vec<String> {
+    if !config.favourites_only {
+        return slides;
+    }
+    slides
+        .into_iter()
+        .filter(|slide| config.favourites.contains(&folder.join(slide.as_str())))
+        .collect()
 }
 
 fn folder_key(relative: &str) -> String {
@@ -335,7 +422,9 @@ Shortcuts:
   M               mute / unmute the current video
   S               include / exclude subfolders
   R               rotate current picture +90 (overwrite when possible)
-  F               fit (letterbox) or cover (crop) the window
+  F               favourite / unfavourite the current photo or video
+  Shift+F         favourites-only slideshow on / off
+  I               fit (letterbox) or cover (crop) the window
   + / =           longer interval (30s, 1m, 2m, 3m, 5m, 10m)
   - / _           shorter interval
   F1              caption strip with edge arrows
@@ -527,6 +616,169 @@ mod tests {
         show.toggle_recursive();
         assert!(!show.config.recursive);
         assert_eq!(show.slides, vec!["a.png"]);
+    }
+
+    #[test]
+    fn favourites_include_videos_filter_and_persist() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["a.png", "b.mp4", "c.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+
+        assert!(show.toggle_favourite());
+        assert!(show.current_is_favourite());
+        assert!(show.step(1));
+        assert_eq!(show.current(), Some("b.mp4"));
+        assert!(show.toggle_favourite());
+        show.toggle_favourites_only();
+        assert_eq!(show.slides, vec!["a.png", "b.mp4"]);
+        assert_eq!(show.current(), Some("b.mp4"));
+        show.save().unwrap();
+
+        let resumed = Slideshow::load(directory.path().join("config.json"), Options::default());
+        assert!(resumed.config.favourites_only);
+        assert_eq!(resumed.slides, vec!["a.png", "b.mp4"]);
+        assert!(
+            resumed
+                .config
+                .favourites
+                .contains(&directory.path().join("a.png"))
+        );
+        assert!(
+            resumed
+                .config
+                .favourites
+                .contains(&directory.path().join("b.mp4"))
+        );
+    }
+
+    #[test]
+    fn unfavouriting_in_favourites_mode_selects_a_remaining_item() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["a.png", "b.png", "c.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        show.toggle_favourite();
+        show.step(1);
+        show.toggle_favourite();
+        show.toggle_favourites_only();
+        assert_eq!(show.current(), Some("b.png"));
+
+        show.toggle_favourite();
+        assert_eq!(show.slides, vec!["a.png"]);
+        assert_eq!(show.current(), Some("a.png"));
+        assert!(show.current_is_favourite());
+        assert!(
+            !show
+                .config
+                .favourites
+                .contains(&directory.path().join("b.png"))
+        );
+        show.toggle_favourites_only();
+        assert_eq!(show.slides, vec!["a.png", "b.png", "c.png"]);
+    }
+
+    #[test]
+    fn entering_favourites_mode_starts_at_the_first_favourite() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["a.png", "b.png", "c.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        show.toggle_favourite();
+        show.step(1);
+        show.step(1);
+        show.toggle_favourite();
+        show.step(-1);
+        assert_eq!(show.current(), Some("b.png"));
+
+        show.toggle_favourites_only();
+        assert_eq!(show.slides, vec!["a.png", "c.png"]);
+        assert_eq!(show.current(), Some("a.png"));
+    }
+
+    #[test]
+    fn favourites_only_can_show_an_empty_state() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("a.png"), b"").unwrap();
+        let mut show = slideshow_in(directory.path());
+        show.toggle_favourites_only();
+        assert!(show.slides.is_empty());
+        assert!(show.current().is_none());
+        assert!(show.caption().contains("No favourites"));
+        assert!(show.folder_text().contains("no favourites"));
+        show.toggle_favourites_only();
+        assert_eq!(show.slides, vec!["a.png"]);
+    }
+
+    #[test]
+    fn deleting_media_removes_its_favourite_flag() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("a.png"), b"").unwrap();
+        fs::write(directory.path().join("b.mp4"), b"").unwrap();
+        let mut show = slideshow_in(directory.path());
+        show.step(1);
+        show.toggle_favourite();
+        assert!(show.delete_current().unwrap());
+        assert!(show.config.favourites.is_empty());
+    }
+
+    #[test]
+    fn favourite_rotation_follows_fallback_copy() {
+        let directory = tempfile::tempdir().unwrap();
+        let original = directory.path().join("picture.hdr");
+        let pixels = image::RgbaImage::from_fn(2, 1, |x, _| {
+            if x == 0 {
+                image::Rgba([255, 0, 0, 255])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            }
+        });
+        // HDR decoding can guess PNG content, while its encoder rejects RGBA.
+        // That makes this a deterministic fallback-copy test.
+        pixels
+            .save_with_format(&original, image::ImageFormat::Png)
+            .unwrap();
+        let mut show = slideshow_in(directory.path());
+        assert!(show.toggle_favourite());
+        show.toggle_favourites_only();
+
+        let rotated = show.rotate_current().unwrap();
+        assert_eq!(rotated, directory.path().join("picture.rotated.png"));
+        assert_eq!(show.current(), Some("picture.rotated.png"));
+        assert!(show.current_is_favourite());
+        assert!(!show.config.favourites.contains(&original));
+        assert!(show.config.favourites.contains(&rotated));
+        assert_eq!(show.slides, vec!["picture.rotated.png"]);
+    }
+
+    #[test]
+    fn favourites_only_folder_navigation_skips_nonfavourite_folders() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("root.png"), b"").unwrap();
+        for folder in ["alpha", "beta"] {
+            fs::create_dir(directory.path().join(folder)).unwrap();
+            fs::write(directory.path().join(folder).join("one.png"), b"").unwrap();
+            fs::write(directory.path().join(folder).join("two.png"), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+        show.toggle_recursive();
+
+        assert!(show.step_folder(1));
+        assert_eq!(show.current(), Some("alpha/one.png"));
+        assert!(show.toggle_favourite());
+        assert!(show.step_folder(1));
+        assert_eq!(show.current(), Some("beta/one.png"));
+        assert!(show.toggle_favourite());
+        show.toggle_favourites_only();
+        assert_eq!(show.slides, vec!["alpha/one.png", "beta/one.png"]);
+
+        assert!(show.step_folder(-1));
+        assert_eq!(show.current(), Some("alpha/one.png"));
+        assert!(show.step_folder(1));
+        assert_eq!(show.current(), Some("beta/one.png"));
     }
 
     #[test]

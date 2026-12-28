@@ -50,7 +50,8 @@ would be swallowed until the window was clicked.
 The handler covers `Left`/`Right` and `P`/`N`, `Up`/`Down` for alphabetical
 folder navigation, `Delete`/`SUPPR`/`Enter` (two
 presses are required to delete), `Space`/`Esc` for playback, `M` for video mute, `S`
-for subfolders, `R` for rotation, `F`, `F1`, `H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
+for subfolders, `R` for rotation, `F` for favourites, `Shift+F` for favourites-only,
+`I` for fit, `F1`, `H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
 `Ctrl+Q`/`Ctrl+W`. Escape cancels the delete popup when it is visible; otherwise
 it toggles playback and never closes the window. Control characters `\u{11}`
 and `\u{17}` are accepted for those combos only when Ctrl is detected; `\u{17}`
@@ -64,6 +65,16 @@ selects the next one, wrapping at the ends. The first picture in the destination
 folder becomes active, and recursive scanning is enabled so the destination is
 included. Only one saved `last` image is kept; per-folder resume is not implemented.
 
+### Favourites
+
+`F` toggles the current photo or video in `Config::favourites`. Paths are stored
+as absolute paths so a favourite cannot accidentally match a same-named file in
+a different folder. The header prefixes a favourite filename with `★` and uses
+the Omarchy yellow palette color. `Shift+F` toggles `favourites_only`; every scan,
+rescan, folder navigation, rotation, and deletion applies the same filter. With
+no favourites in the current folder, the empty state tells the user to press
+`Shift+F` to return to all media.
+
 ## Settings
 
 `~/.config/pics/config.json` (or `$PICS_CONFIG`):
@@ -74,7 +85,9 @@ included. Only one saved `last` image is kept; per-folder resume is not implemen
   "interval_secs": 150,
   "autoplay": true,
   "recursive": false,
-  "last": "Screenshot_2026-05-17_16-30-32.png"
+  "last": "Screenshot_2026-05-17_16-30-32.png",
+  "favourites": ["/home/you/Pictures/Screenshot_2026-05-17_16-30-32.png"],
+  "favourites_only": false
 }
 ```
 
@@ -87,6 +100,8 @@ included. Only one saved `last` image is kept; per-folder resume is not implemen
   button and **S** toggle it, rescan immediately, and save the choice.
 - `last` is a file name relative to the folder. `resume` picks the slide with
   that name, or the first slide if it has disappeared.
+- `favourites` stores absolute media paths and `favourites_only` stores the
+  filtered-mode choice. Older settings files default both to empty/false.
 - Saves go to `config.json.tmp` then rename, so a crash never leaves a
   half-written file.
 

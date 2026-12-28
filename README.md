@@ -17,13 +17,14 @@ or cloud services.
 - **Keyboard and mouse control**: arrows, mouse wheel, play/pause, fit/cover,
   interval controls, and a distraction-free chrome toggle.
 - **Image rotation**: **R** rotates 90° and overwrites when possible, otherwise saves a PNG copy.
+- **Favourites**: **F** flags the current photo or video; its filename gets a yellow star. **Shift+F** toggles a favourites-only slideshow.
 - **Video with sound** through mpv and FFmpeg, with a speaker button and **M**
   mute shortcut.
 - **Confirmed deletion**: **Delete/SUPPR** or **Enter** opens a popup; press again
   to confirm, or cancel safely.
 - **Omarchy theme support**: follows the active palette and updates live.
-- **Saved settings**: folder, interval, play state, recursive scanning, and the
-  last shown item are restored on launch.
+- **Saved settings**: folder, interval, play state, recursive scanning, favourites,
+  favourites-only mode, and the last shown item are restored on launch.
 - **Protections**: hidden files and unsupported files are skipped, videos over
   **100 MB** are excluded, and a second instance is refused while one is running.
 
@@ -62,8 +63,10 @@ pics --interval 180       # three minutes between pictures
 | **M** | Mute / unmute the current video |
 | **S** | Include / exclude subfolders and rescan |
 | **R** | Rotate the current picture +90° (overwrite when possible) |
+| **F** | Favourite / unfavourite the current photo or video |
+| **Shift+F** | Favourites-only slideshow on / off |
+| **I** | Fit (letterbox) ↔ cover (crop) |
 | **Delete / SUPPR / Enter**, twice | Open and confirm deletion |
-| **F** | Fit (letterbox) ↔ cover (crop) |
 | **+ / =** | Longer picture interval |
 | **- / _** | Shorter picture interval |
 | **F1** | Show the caption strip and edge arrows |
@@ -73,6 +76,12 @@ pics --interval 180       # three minutes between pictures
 Folder navigation wraps at the ends and enables **Subfolders** when needed. It
 shows the first picture in each destination folder; a separate remembered image
 per folder is not saved yet.
+
+Favourites are saved as paths in the settings file, so they stay associated with
+the correct folder when another folder is opened. A favourite filename is shown
+with a yellow `★`; **Shift+F** shows only favourites, and pressing it again
+restores all media. If there are no favourites in the current folder, the
+favourites-only view explains how to return to all media.
 
 When the delete popup is open, **Esc** cancels it instead of toggling playback.
 Rotation replaces the original atomically when its format can be re-encoded. If
@@ -99,13 +108,17 @@ Settings are stored in `~/.config/pics/config.json` (override with `PICS_CONFIG`
   "interval_secs": 150,
   "autoplay": true,
   "recursive": false,
-  "last": "Screenshot.png"
+  "last": "Screenshot.png",
+  "favourites": ["/home/you/Pictures/Screenshot.png"],
+  "favourites_only": false
 }
 ```
 
 - `interval_secs` defaults to **150 seconds** and is clamped to 5–3600 seconds.
 - `recursive` can also be toggled with the **Subfolders** button or **S**.
 - `last` is relative to the selected folder.
+- `favourites` contains absolute media paths; `favourites_only` remembers whether
+  the filtered slideshow is active. Both default to empty/false for older settings.
 - When upgrading from the old app name, an existing `~/.config/pic/config.json`
   is copied to the new location once; the old file is left untouched.
 - `PICS_MPV_AO=null` can be used for headless video testing without an audio

@@ -47,6 +47,9 @@ The suite currently covers:
   directions; the empty-folder caption; and the video mute callback.
 - ffprobe stream parsing and newest-frame selection, including ignoring
   non-frame files and waiting for a complete JPEG end marker.
+- Favourites for photos and videos, persistence, filtering, empty favourites
+  mode, unfavouriting, deletion cleanup, and the **F**/**Shift+F**/**I** shortcuts
+  through the real Slint window-event path.
 
 ## HEIC manual checks
 
@@ -80,6 +83,9 @@ wtype -k space              # pause; "autoplay": false
 wtype -k Escape             # pauses/resumes (q quits; also Ctrl+Q/Ctrl+W)
 wtype -k s                  # toggle subfolders
 wtype -k r                  # rotate current picture (use a temp folder)
+wtype -k f                  # favourite / unfavourite current media
+wtype -M shift -k f         # favourites-only (physical Shift+F is more reliable)
+wtype -k i                  # fit / cover
 ```
 
 Notes from the live run:
@@ -91,7 +97,9 @@ Notes from the live run:
   the same `\u{17}` code for Super; use a physical keyboard to test Ctrl+W, or
   quit with `q`. Headless tests cover Ctrl+Q/Ctrl+W with explicit Ctrl
   modifier state and verify that Super alone does not quit. Escape is covered by
-  the headless playback test and does not quit.
+  the headless playback test and does not quit. **Shift+F** is covered by the
+  headless test with an explicit Shift modifier; virtual-keyboard modifier
+  reporting can be unreliable live.
 - The window is tiled by Hyprland; at a narrow width (558 px) the header,
   picture and footer still fit.
 - `grim` writes at the compositor's scale (1.25 here); screenshots were
