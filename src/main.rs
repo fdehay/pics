@@ -600,11 +600,8 @@ fn sync_video(window: &PicsWindow, slideshow: &mut Slideshow, view: &mut View) -
     };
 
     if view.video.is_none() && view.video_failed.as_deref() != Some(path.as_path()) {
-        if view.shown.is_some() || window.get_has_image() {
-            view.shown = None;
-            window.set_current_image(Image::default());
-            window.set_has_image(false);
-        }
+        // Keep the previous good frame until the first video frame arrives.
+        // If startup fails, clear it below so the error is visible instead.
         match VideoPlayback::start(path.clone(), view.muted, !slideshow.playing) {
             Ok(playback) => {
                 view.video = Some(playback);
@@ -612,6 +609,9 @@ fn sync_video(window: &PicsWindow, slideshow: &mut Slideshow, view: &mut View) -
             }
             Err(error) => {
                 view.video_failed = Some(path.clone());
+                view.shown = None;
+                window.set_current_image(Image::default());
+                window.set_has_image(false);
                 view.status = error;
                 changed = true;
             }
@@ -748,10 +748,9 @@ fn wire(
                 rotate_wheels.borrow_mut().invalidate();
                 view.video.take();
                 view.video_failed = None;
-                view.shown = None;
+                // Keep the last good frame visible while the rotated picture
+                // is decoded; clearing it here causes a blank transition.
                 view.status.clear();
-                window.set_current_image(Image::default());
-                window.set_has_image(false);
                 if let Err(error) = slideshow.save() {
                     view.status = error;
                 }
@@ -786,6 +785,7 @@ fn wire(
     let window_weak = window.as_weak();
     let slideshow = slideshow.clone();
     let view = view.clone();
+    let delete_wheels = wheels.clone();
     let cancel_slideshow = slideshow.clone();
     let cancel_view = view.clone();
     window.on_delete_current(move || {
@@ -820,12 +820,16 @@ fn wire(
         view.video_failed = None;
         match slideshow.delete_current() {
             Ok(true) => {
-                // Do not leave the deleted pixels on screen while the next
-                // picture is decoded. The timer will request the new current path.
-                view.shown = None;
+                delete_wheels.borrow_mut().invalidate();
                 view.status.clear();
-                window.set_current_image(Image::default());
-                window.set_has_image(false);
+                if slideshow.current().is_none() {
+                    // Only an empty slideshow should clear the stage. With a
+                    // next slide, keep the last good frame until its decode
+                    // completes instead of flashing text and a black frame.
+                    view.shown = None;
+                    window.set_current_image(Image::default());
+                    window.set_has_image(false);
+                }
                 if let Err(error) = slideshow.save() {
                     view.status = error;
                 }
@@ -940,12 +944,17 @@ fn render(window: &PicsWindow, slideshow: &Slideshow, view: &View) {
 }
 
 /// The big text shown in place of a picture: a decode error, or the
-/// empty-folder message. While a picture is on screen this is empty.
+/// empty-folder message. While a picture is on screen or a current picture is
+/// decoding, this is empty; the filename is already in the header.
 fn caption_to_show(slideshow: &Slideshow, view: &View) -> String {
     if view.shown.is_some() {
         String::new()
     } else if !view.status.is_empty() {
         view.status.clone()
+    } else if slideshow.current().is_some() {
+        // A current slide may still be decoding. Showing its filename here
+        // looks like a second, unexpected slide during navigation/deletion.
+        String::new()
     } else {
         slideshow.caption()
     }
@@ -1284,6 +1293,54 @@ mod tests {
         assert!(view.borrow().delete_pending.is_none());
         assert_eq!(slideshow.borrow().current(), Some("b10.jpg"));
         assert_eq!(window.get_position_text(), "1 / 2");
+    }
+
+    #[test]
+    fn loading_current_picture_does_not_show_its_filename() {
+        let (window, slideshow, view, _directory) = test_window();
+        view.borrow_mut().shown = None;
+        render(&window, &slideshow.borrow(), &view.borrow());
+
+        assert_eq!(window.get_caption(), "");
+    }
+
+    #[test]
+    fn confirmed_delete_keeps_the_last_good_frame_while_next_loads() {
+        let (window, slideshow, view, directory) = test_window();
+        let shown = directory.path().join("a.png");
+        view.borrow_mut().shown = Some(shown.clone());
+        window.set_current_image(test_pixels().into_image());
+        window.set_has_image(true);
+        render(&window, &slideshow.borrow(), &view.borrow());
+
+        press(&window, Key::Delete);
+        press(&window, Key::Delete);
+
+        assert_eq!(slideshow.borrow().current(), Some("b10.jpg"));
+        assert!(
+            window.get_has_image(),
+            "the next decode must not blank the stage"
+        );
+        assert_eq!(window.get_caption(), "");
+        assert_eq!(view.borrow().shown, Some(shown));
+    }
+
+    #[test]
+    fn deleting_the_last_picture_clears_the_frame_and_shows_empty_state() {
+        let (window, slideshow, view, directory) = test_window();
+        view.borrow_mut().shown = Some(directory.path().join("a.png"));
+        window.set_current_image(test_pixels().into_image());
+        window.set_has_image(true);
+
+        for _ in 0..3 {
+            press(&window, Key::Delete);
+            press(&window, Key::Delete);
+        }
+
+        assert!(slideshow.borrow().current().is_none());
+        assert!(view.borrow().shown.is_none());
+        assert!(!window.get_has_image());
+        assert!(window.get_caption().contains("No pictures"));
     }
 
     #[test]

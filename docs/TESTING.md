@@ -30,7 +30,9 @@ The suite currently covers:
   current picture or clamping when it is deleted.
 - Deleting the current picture only after a second Delete/SUPPR/Enter press,
   including Enter confirming a SUPPR-opened popup, the centered confirmation
-  dialog, Cancel/Escape, and cancellation when navigating away.
+  dialog, Cancel/Escape, and cancellation when navigating away. Deletion and
+  rotation keep the last good frame while the next one decodes; loading does
+  not display a second filename, and deleting the final item shows the empty state.
 - Empty folders: `0 / 0`, "No pictures or videos in …" caption, `· empty`
   folder text.
 - CLI parsing: folder, `--interval`/`-i`, `--help`, bounds, unknown options.

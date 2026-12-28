@@ -125,6 +125,9 @@ legacy `PIC_CONFIG`) override prevents migration.
   to RGBA8; no system `libheif` installation is required.
 - Only the newest request matters: the worker drains its queue to the latest
   path before decoding, and stale results are dropped on the UI thread.
+- Navigation, deletion, and rotation keep the last good frame visible while the
+  next picture or video frame is prepared. A loading filename is not shown in
+  the stage; text is reserved for decode errors and genuinely empty slideshows.
 - The folder watcher (recursive `notify`, matching `todos`' theme watcher
   style) only raises an `AtomicBool`; the 50 ms timer turns events into a
   rescan once the folder has been quiet for 400 ms. `rescan` stays on the
