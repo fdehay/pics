@@ -28,11 +28,11 @@ The suite currently covers:
 - Interval cycling in both directions (`+`/`-`) and `mmss` formatting.
 - Saving and resuming the same picture and interval; rescan staying on the
   current picture or clamping when it is deleted.
-- Deleting the current picture only after a second Delete/SUPPR/Enter press,
-  including Enter confirming a SUPPR-opened popup, the centered confirmation
-  dialog, Cancel/Escape, and cancellation when navigating away. Deletion and
-  rotation keep the last good frame while the next one decodes; loading does
-  not display a second filename, and deleting the final item shows the empty state.
+- Immediate Delete/SUPPR/Enter deletion, the Undo button and **U** shortcut,
+  single-step/no-clobber restoration, favourite-flag restoration, and undo after navigation.
+  Deletion and rotation keep the last good frame while the next one decodes;
+  loading does not display a second filename, and deleting the final item shows
+  the empty state.
 - Empty folders: `0 / 0`, "No pictures or videos in …" caption, `· empty`
   folder text.
 - CLI parsing: folder, `--interval`/`-i`, `--help`, bounds, unknown options.

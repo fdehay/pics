@@ -48,15 +48,14 @@ it walks the item tree for the accessible label `pics-keys` and calls
 would be swallowed until the window was clicked.
 
 The handler covers `Left`/`Right` and `P`/`N`, `Up`/`Down` for alphabetical
-folder navigation, `Delete`/`SUPPR`/`Enter` (two
-presses are required to delete), `Space`/`Esc` for playback, `M` for video mute, `S`
-for subfolders, `R` for rotation, `F` for favourites, `Shift+F` for favourites-only,
-`I` for fit, `F1`, `H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and
-`Ctrl+Q`/`Ctrl+W`. Escape cancels the delete popup when it is visible; otherwise
-it toggles playback and never closes the window. Control characters `\u{11}`
-and `\u{17}` are accepted for those combos only when Ctrl is detected; `\u{17}`
-alone is Slint's Super key and is deliberately ignored. Quit hides the window
-and calls `slint::quit_event_loop`; `run()` returns and main exits.
+folder navigation, `Delete`/`SUPPR`/`Enter` for immediate deletion, `U` for undo,
+`Space`/`Esc` for playback, `M` for video mute, `S` for subfolders, `R` for
+rotation, `F` for favourites, `Shift+F` for favourites-only, `I` for fit, `F1`,
+`H`, `+`/`=` and `-`/`_`, and quit on `q`/`Q` and `Ctrl+Q`/`Ctrl+W`. Escape
+toggles playback and never closes the window. Control characters `\u{11}` and
+`\u{17}` are accepted for those combos only when Ctrl is detected; `\u{17}` alone
+is Slint's Super key and is deliberately ignored. Quit hides the window and calls
+`slint::quit_event_loop`; `run()` returns and main exits.
 
 ### Folder navigation
 
@@ -64,6 +63,20 @@ and calls `slint::quit_event_loop`; `run()` returns and main exits.
 selects the next one, wrapping at the ends. The first picture in the destination
 folder becomes active, and recursive scanning is enabled so the destination is
 included. Only one saved `last` image is kept; per-folder resume is not implemented.
+
+### Deletion and undo
+
+Delete/SUPPR/Enter immediately moves the current file to a hidden `.pics-undo-`
+backup in the same folder, then removes it from the visible slideshow. The backup
+preserves the original inode and metadata without loading a large video into
+memory. Only the most recent deletion is retained in memory; another deletion
+replaces it, and restarting the app clears it.
+
+The bottom strip shows **Undo (U)** while an undo is available. Undo moves the
+backup back with a no-clobber operation, restores the favourite flag, rescans,
+and selects the restored item when visible. If the destination already exists or
+restoration fails, the original file is left alone and the undo entry is retained
+for a retry.
 
 ### Favourites
 

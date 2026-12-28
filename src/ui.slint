@@ -2,9 +2,10 @@
 //
 // Layout: slim header (app name, centered picture name, position), the picture itself, and a
 // footer bar with play/pause, previous, next, interval, progress, subfolder,
-// fit and caption toggles. Keys: Left/Right (P/N), Delete/SUPPR/Enter (twice to delete),
-// Space/Esc (playback), M (video mute), S (subfolders), R (rotate), F (favourite),
-// Shift+F (favourites only), I (fit), +/-, F1, H, q or Ctrl+Q/W (quit).
+// fit and caption toggles. Keys: Left/Right (P/N), Delete/SUPPR/Enter (delete),
+// U (undo deletion), Space/Esc (playback), M (video mute), S (subfolders),
+// R (rotate), F (favourite), Shift+F (favourites only), I (fit), +/-, F1, H,
+// q or Ctrl+Q/W (quit).
 // Mouse wheel over the media also steps previous/next.
 
 component GlyphButton inherits Rectangle {
@@ -59,8 +60,7 @@ export component PicsWindow inherits Window {
     in property <string> folder-text;
     in property <string> position-text;
     in property <string> status;
-    in property <bool> delete-confirmation-visible: false;
-    in property <string> delete-confirmation-text: "";
+    in property <bool> undo-available: false;
     in property <bool> is-video: false;
     in property <bool> muted: false;
     in property <bool> recursive: false;
@@ -92,7 +92,7 @@ export component PicsWindow inherits Window {
     callback cycle-interval;
     callback shorten-interval;
     callback delete-current;
-    callback cancel-delete;
+    callback undo-delete;
     callback toggle-fit;
     callback toggle-hints;
     callback toggle-veil;
@@ -355,19 +355,37 @@ export component PicsWindow inherits Window {
             }
         }
 
-        if root.show-chrome && (root.status != "" || root.show-hints): Rectangle {
+        if root.show-chrome && (root.status != "" || root.show-hints || root.undo-available): Rectangle {
             height: 24px;
             background: root.theme-lighter-background;
             Text {
                 x: 14px;
                 y: 0px;
-                width: parent.width - 28px;
+                width: parent.width - 28px - (root.undo-available ? 92px : 0px);
                 height: parent.height;
-                text: root.status != "" ? root.status : root.caption;
+                text: root.status != "" ? root.status : (root.undo-available ? "Deleted — U to undo" : root.caption);
                 color: root.status != "" ? root.theme-muted : root.theme-foreground;
                 font-size: 11px;
                 vertical-alignment: center;
                 overflow: elide;
+            }
+            if root.undo-available: Rectangle {
+                x: parent.width - 86px;
+                y: 2px;
+                width: 72px;
+                height: 20px;
+                border-radius: 6px;
+                background: undo-touch.has-hover ? root.theme-selection : transparent;
+                Text {
+                    text: "Undo (U)";
+                    color: root.theme-accent;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                undo-touch := TouchArea {
+                    clicked => { root.undo-delete(); }
+                }
             }
         }
 
@@ -398,9 +416,6 @@ export component PicsWindow inherits Window {
                 // Do not map Ctrl+W's \u{17} here: that is also Slint's Super key.
                 root.quit();
                 accept
-            } else if root.delete-confirmation-visible && event.text == Key.Escape {
-                root.cancel-delete();
-                accept
             } else if event.text == Key.Escape {
                 // Escape is a playback control, never a reason to close pics.
                 root.toggle-play();
@@ -430,9 +445,10 @@ export component PicsWindow inherits Window {
                 root.rotate-current();
                 accept
             } else if event.text == Key.Delete || event.text == Key.Return {
-                // The first press asks for confirmation; the second press
-                // (Delete/SUPPR or Enter) deletes only after confirmation.
                 root.delete-current();
+                accept
+            } else if event.text == "u" || event.text == "U" {
+                root.undo-delete();
                 accept
             } else if event.text == Key.Space {
                 root.toggle-play();
@@ -460,93 +476,6 @@ export component PicsWindow inherits Window {
                 accept
             } else {
                 reject
-            }
-        }
-    }
-
-    // Modal delete confirmation. It is kept inside the window so keyboard
-    // focus remains on the same SUPPR handler, while the backdrop prevents
-    // clicks from reaching the slideshow controls underneath.
-    if root.delete-confirmation-visible: Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: #00000099;
-
-        TouchArea {
-            clicked => { root.cancel-delete(); }
-        }
-
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(440px, parent.width - 48px);
-            height: 190px;
-            border-radius: 12px;
-            border-width: 1px;
-            border-color: root.theme-selection;
-            background: root.theme-lighter-background;
-
-            VerticalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 18px;
-                padding-bottom: 18px;
-                spacing: 12px;
-
-                Text {
-                    text: root.delete-confirmation-text;
-                    color: root.theme-foreground;
-                    font-size: 17px;
-                    font-weight: 600;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: "Press SUPPR or Enter to confirm, or choose Cancel.";
-                    color: root.theme-muted;
-                    font-size: 12px;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        height: 36px;
-                        border-radius: 8px;
-                        background: cancel-touch.has-hover ? root.theme-selection : root.theme-background;
-                        Text {
-                            width: 100%;
-                            height: 100%;
-                            text: "Cancel";
-                            color: root.theme-foreground;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        cancel-touch := TouchArea {
-                            clicked => { root.cancel-delete(); }
-                        }
-                    }
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        height: 36px;
-                        border-radius: 8px;
-                        background: root.theme-accent;
-                        Text {
-                            width: 100%;
-                            height: 100%;
-                            text: "Delete";
-                            color: root.theme-accent-foreground;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        delete-touch := TouchArea {
-                            clicked => { root.delete-current(); }
-                        }
-                    }
-                }
             }
         }
     }

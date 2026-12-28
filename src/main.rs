@@ -23,9 +23,6 @@ const TICK: Duration = Duration::from_millis(50);
 /// A burst of filesystem events (e.g. saving a file) turns into one rescan
 /// this long after the last event.
 const RESCAN_DELAY: Duration = Duration::from_millis(400);
-/// How long the first Delete press remains a confirmation request.
-const DELETE_CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(5);
-
 #[derive(Clone)]
 struct DecodeRequest {
     generation: u64,
@@ -194,18 +191,11 @@ impl VideoPlayback {
     }
 }
 
-struct DeleteConfirmation {
-    path: PathBuf,
-    label: String,
-    requested: Instant,
-}
-
 /// What the window currently shows besides the metadata: whether a decoded
 /// picture is on screen and the transient status line.
 struct View {
     shown: Option<PathBuf>,
     status: String,
-    delete_pending: Option<DeleteConfirmation>,
     video: Option<VideoPlayback>,
     video_failed: Option<PathBuf>,
     muted: bool,
@@ -216,16 +206,10 @@ impl View {
         Self {
             shown: None,
             status: String::new(),
-            delete_pending: None,
             video: None,
             video_failed: None,
             muted: false,
         }
-    }
-
-    /// Cancel a pending delete when the user leaves the picture or the confirmation expires.
-    fn cancel_delete_confirmation(&mut self) -> bool {
-        self.delete_pending.take().is_some()
     }
 }
 
@@ -462,17 +446,6 @@ fn run(options: Options) -> Result<(), String> {
                 render(&window, &slideshow, &view);
             }
 
-            // A confirmation only applies to the picture that was shown when
-            // it was requested. Navigation, rescans, and expiration cancel it.
-            let confirmation_invalid = view.delete_pending.as_ref().is_some_and(|pending| {
-                pending.requested.elapsed() >= DELETE_CONFIRMATION_TIMEOUT
-                    || slideshow.current_path().as_deref() != Some(pending.path.as_path())
-            });
-            if confirmation_invalid {
-                view.cancel_delete_confirmation();
-                render(&window, &slideshow, &view);
-            }
-
             if sync_video(&window, &mut slideshow, &mut view) {
                 render(&window, &slideshow, &view);
             }
@@ -501,9 +474,7 @@ fn run(options: Options) -> Result<(), String> {
                                 playback.last_frame = Some(frame);
                                 view.shown = Some(playback.path.clone());
                             }
-                            if view.delete_pending.is_none() {
-                                view.status.clear();
-                            }
+                            view.status.clear();
                             render(&window, &slideshow, &view);
                         }
                         Err(_) => {
@@ -524,15 +495,12 @@ fn run(options: Options) -> Result<(), String> {
                                     window.set_current_image(pixels.into_image());
                                     window.set_has_image(true);
                                     view.shown = Some(path);
-                                    if view.delete_pending.is_none() {
-                                        view.status.clear();
-                                    }
+                                    view.status.clear();
                                 }
                                 Err(message) => {
                                     window.set_current_image(Image::default());
                                     window.set_has_image(false);
                                     view.shown = None;
-                                    view.cancel_delete_confirmation();
                                     view.status = message;
                                 }
                             }
@@ -589,9 +557,7 @@ fn sync_video(window: &PicsWindow, slideshow: &mut Slideshow, view: &mut View) -
         // Dropping Player kills mpv, stopping both its audio and frame writer.
         view.video.take();
         changed = true;
-        if view.delete_pending.is_none() {
-            view.status.clear();
-        }
+        view.status.clear();
     }
 
     let Some(path) = current_video else {
@@ -686,7 +652,6 @@ fn wire(
                 };
                 let mut slideshow = slideshow.borrow_mut();
                 let mut view = view.borrow_mut();
-                let confirmation_canceled = view.cancel_delete_confirmation();
                 let changed: bool = {
                     let $show = &mut *slideshow;
                     $body
@@ -696,7 +661,7 @@ fn wire(
                         view.status = error;
                     }
                 }
-                if changed || confirmation_canceled {
+                if changed {
                     sync_video(&window, &mut slideshow, &mut view);
                     render(&window, &slideshow, &view);
                 }
@@ -740,7 +705,6 @@ fn wire(
         };
         let mut slideshow = rotate_slideshow.borrow_mut();
         let mut view = rotate_view.borrow_mut();
-        view.cancel_delete_confirmation();
         match slideshow.rotate_current() {
             Ok(_) => {
                 // In-place rotation keeps the same path, so cached pixels must
@@ -783,39 +747,21 @@ fn wire(
     });
 
     let window_weak = window.as_weak();
-    let slideshow = slideshow.clone();
-    let view = view.clone();
+    let delete_slideshow = slideshow.clone();
+    let delete_view = view.clone();
     let delete_wheels = wheels.clone();
-    let cancel_slideshow = slideshow.clone();
-    let cancel_view = view.clone();
     window.on_delete_current(move || {
         let Some(window) = window_weak.upgrade() else {
             return;
         };
-        let mut slideshow = slideshow.borrow_mut();
-        let mut view = view.borrow_mut();
-        let Some(path) = slideshow.current_path() else {
-            view.cancel_delete_confirmation();
+        let mut slideshow = delete_slideshow.borrow_mut();
+        let mut view = delete_view.borrow_mut();
+        if slideshow.current().is_none() {
             view.status = "No picture to delete.".into();
-            render(&window, &slideshow, &view);
-            return;
-        };
-
-        let confirmed = view.delete_pending.as_ref().is_some_and(|pending| {
-            pending.path.as_path() == path.as_path()
-                && pending.requested.elapsed() < DELETE_CONFIRMATION_TIMEOUT
-        });
-        if !confirmed {
-            view.delete_pending = Some(DeleteConfirmation {
-                path: path.clone(),
-                label: slideshow.current().unwrap_or_default().to_string(),
-                requested: Instant::now(),
-            });
             render(&window, &slideshow, &view);
             return;
         }
 
-        view.delete_pending = None;
         view.video.take();
         view.video_failed = None;
         match slideshow.delete_current() {
@@ -847,12 +793,40 @@ fn wire(
     });
 
     let window_weak = window.as_weak();
-    window.on_cancel_delete(move || {
-        if let Some(window) = window_weak.upgrade() {
-            let slideshow = cancel_slideshow.borrow();
-            let mut view = cancel_view.borrow_mut();
-            view.cancel_delete_confirmation();
-            render(&window, &slideshow, &view);
+    let undo_slideshow = slideshow.clone();
+    let undo_view = view.clone();
+    let undo_wheels = wheels.clone();
+    window.on_undo_delete(move || {
+        let Some(window) = window_weak.upgrade() else {
+            return;
+        };
+        let mut slideshow = undo_slideshow.borrow_mut();
+        let mut view = undo_view.borrow_mut();
+        match slideshow.undo_delete() {
+            Ok(true) => {
+                undo_wheels.borrow_mut().invalidate();
+                view.video.take();
+                view.video_failed = None;
+                view.status.clear();
+                if slideshow.current().is_none() {
+                    view.shown = None;
+                    window.set_current_image(Image::default());
+                    window.set_has_image(false);
+                }
+                sync_video(&window, &mut slideshow, &mut view);
+                if let Err(error) = slideshow.save() {
+                    view.status = error;
+                }
+                render(&window, &slideshow, &view);
+            }
+            Ok(false) => {
+                view.status = "Nothing to undo.".into();
+                render(&window, &slideshow, &view);
+            }
+            Err(error) => {
+                view.status = error;
+                render(&window, &slideshow, &view);
+            }
         }
     });
 
@@ -935,12 +909,7 @@ fn render(window: &PicsWindow, slideshow: &Slideshow, view: &View) {
         0.0
     });
     window.set_status(view.status.as_str().into());
-    let (delete_visible, delete_text) = match &view.delete_pending {
-        Some(pending) => (true, format!("Delete {}?", pending.label)),
-        None => (false, String::new()),
-    };
-    window.set_delete_confirmation_visible(delete_visible);
-    window.set_delete_confirmation_text(delete_text.into());
+    window.set_undo_available(slideshow.undo_available());
 }
 
 /// The big text shown in place of a picture: a decode error, or the
@@ -1277,22 +1246,17 @@ mod tests {
     }
 
     #[test]
-    fn delete_requires_a_second_press_and_removes_the_picture() {
-        let (window, slideshow, view, directory) = test_window();
+    fn delete_removes_picture_on_first_press_and_offers_undo() {
+        let (window, slideshow, _view, directory) = test_window();
         let picture = directory.path().join("a.png");
 
         press(&window, Key::Delete);
-        assert!(picture.exists(), "the first press must not delete");
-        assert!(view.borrow().delete_pending.is_some());
-        assert!(window.get_delete_confirmation_visible());
-        assert!(window.get_delete_confirmation_text().contains("a.png"));
 
-        press(&window, Key::Delete);
-        assert!(!picture.exists(), "the second press confirms deletion");
-        assert!(!window.get_delete_confirmation_visible());
-        assert!(view.borrow().delete_pending.is_none());
+        assert!(!picture.exists(), "Delete must delete immediately");
         assert_eq!(slideshow.borrow().current(), Some("b10.jpg"));
         assert_eq!(window.get_position_text(), "1 / 2");
+        assert!(window.get_undo_available());
+        assert!(slideshow.borrow().undo_available());
     }
 
     #[test]
@@ -1305,7 +1269,7 @@ mod tests {
     }
 
     #[test]
-    fn confirmed_delete_keeps_the_last_good_frame_while_next_loads() {
+    fn delete_keeps_the_last_good_frame_while_next_loads() {
         let (window, slideshow, view, directory) = test_window();
         let shown = directory.path().join("a.png");
         view.borrow_mut().shown = Some(shown.clone());
@@ -1313,7 +1277,6 @@ mod tests {
         window.set_has_image(true);
         render(&window, &slideshow.borrow(), &view.borrow());
 
-        press(&window, Key::Delete);
         press(&window, Key::Delete);
 
         assert_eq!(slideshow.borrow().current(), Some("b10.jpg"));
@@ -1334,7 +1297,6 @@ mod tests {
 
         for _ in 0..3 {
             press(&window, Key::Delete);
-            press(&window, Key::Delete);
         }
 
         assert!(slideshow.borrow().current().is_none());
@@ -1344,49 +1306,51 @@ mod tests {
     }
 
     #[test]
-    fn enter_confirms_delete_confirmation() {
-        let (window, _slideshow, view, directory) = test_window();
+    fn enter_deletes_immediately() {
+        let (window, slideshow, _view, directory) = test_window();
+        let picture = directory.path().join("a.png");
+
+        press(&window, Key::Return);
+
+        assert!(!picture.exists());
+        assert_eq!(slideshow.borrow().current(), Some("b10.jpg"));
+        assert!(window.get_undo_available());
+    }
+
+    #[test]
+    fn undo_button_and_u_restore_deleted_picture() {
+        let (window, slideshow, _view, directory) = test_window();
         let picture = directory.path().join("a.png");
 
         press(&window, Key::Delete);
+        assert!(!picture.exists());
+        window.invoke_undo_delete();
         assert!(picture.exists());
-        assert!(view.borrow().delete_pending.is_some());
+        assert_eq!(slideshow.borrow().current(), Some("a.png"));
+        assert!(!window.get_undo_available());
+        assert!(!slideshow.borrow().undo_available());
 
-        press(&window, Key::Return);
-        assert!(!picture.exists(), "Enter must confirm the delete popup");
-        assert!(view.borrow().delete_pending.is_none());
-        assert!(!window.get_delete_confirmation_visible());
+        press(&window, Key::Delete);
+        assert!(!picture.exists());
+        press(&window, "u");
+        assert!(picture.exists());
+        assert_eq!(slideshow.borrow().current(), Some("a.png"));
+        assert!(!window.get_undo_available());
     }
 
     #[test]
-    fn navigation_cancels_delete_confirmation() {
-        let (window, slideshow, view, directory) = test_window();
+    fn navigation_does_not_cancel_undo() {
+        let (window, slideshow, _view, directory) = test_window();
+        let picture = directory.path().join("a.png");
+
         press(&window, Key::Delete);
         press(&window, Key::RightArrow);
-        assert_eq!(slideshow.borrow().current(), Some("b10.jpg"));
-        assert!(view.borrow().delete_pending.is_none());
-        assert!(!window.get_delete_confirmation_visible());
+        assert_eq!(slideshow.borrow().current(), Some("c.png"));
+        assert!(window.get_undo_available());
 
-        press(&window, Key::Delete);
-        assert!(directory.path().join("b10.jpg").exists());
-        assert!(view.borrow().delete_pending.is_some());
-        assert!(window.get_delete_confirmation_visible());
-    }
-
-    #[test]
-    fn cancel_button_dismisses_delete_confirmation() {
-        let (window, _slideshow, view, directory) = test_window();
-        press(&window, Key::Delete);
-        assert!(window.get_delete_confirmation_visible());
-        press(&window, Key::Escape);
-        assert!(directory.path().join("a.png").exists());
-        assert!(!window.get_delete_confirmation_visible());
-
-        press(&window, Key::Delete);
-        window.invoke_cancel_delete();
-        assert!(directory.path().join("a.png").exists());
-        assert!(view.borrow().delete_pending.is_none());
-        assert!(!window.get_delete_confirmation_visible());
+        press(&window, "u");
+        assert!(picture.exists());
+        assert_eq!(slideshow.borrow().current(), Some("a.png"));
     }
 
     fn test_wheels() -> (

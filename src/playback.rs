@@ -9,6 +9,14 @@ use std::time::Duration;
 /// Interval choices the `+` / `-` keys and the interval button cycle through.
 pub const INTERVALS: &[u32] = &[30, 60, 120, 180, 300, 600];
 
+struct DeletedMedia {
+    path: PathBuf,
+    relative: String,
+    index: usize,
+    favourite: bool,
+    backup: tempfile::TempPath,
+}
+
 /// A running slideshow: the folder, the ordered pictures, and the position.
 pub struct Slideshow {
     pub config_path: PathBuf,
@@ -20,6 +28,8 @@ pub struct Slideshow {
     pub playing: bool,
     /// Saved `Config` mirror: folder choice, interval, recursion, last slide.
     pub config: Config,
+    /// The most recently deleted item, including its hidden backup file.
+    last_deleted: Option<DeletedMedia>,
 }
 
 impl Slideshow {
@@ -47,6 +57,7 @@ impl Slideshow {
             elapsed: Duration::ZERO,
             playing: config.autoplay,
             config,
+            last_deleted: None,
         }
     }
 
@@ -110,24 +121,95 @@ impl Slideshow {
 
     /// Delete the current picture from disk and remove it from the slideshow.
     /// The next picture takes its place, or the previous one when deleting the
-    /// last picture. Returns false when there is no current picture.
+    /// last picture. The file is moved to a hidden backup so the most recent
+    /// deletion can be undone. Returns false when there is no current picture.
     pub fn delete_current(&mut self) -> Result<bool, String> {
         let Some(relative) = self.current().map(str::to_string) else {
             return Ok(false);
         };
         let path = self.folder.join(&relative);
-        std::fs::remove_file(&path)
+        let index = self.index;
+        let favourite = self.is_favourite_path(&path);
+        let parent = path
+            .parent()
+            .ok_or_else(|| format!("Could not delete {}: no parent folder", path.display()))?;
+        let backup = tempfile::Builder::new()
+            .prefix(".pics-undo-")
+            .tempfile_in(parent)
             .map_err(|error| format!("Could not delete {}: {error}", path.display()))?;
+        let backup_path = backup.path().to_path_buf();
+        std::fs::rename(&path, &backup_path)
+            .map_err(|error| format!("Could not delete {}: {error}", path.display()))?;
+        let backup = backup.into_temp_path();
+
         self.config
             .favourites
             .retain(|favourite| favourite != &path);
-
-        self.slides.remove(self.index);
+        self.slides.remove(index);
         if self.slides.is_empty() {
             self.index = 0;
         } else if self.index >= self.slides.len() {
             self.index = self.slides.len() - 1;
         }
+        self.elapsed = Duration::ZERO;
+        self.last_deleted = Some(DeletedMedia {
+            path,
+            relative,
+            index,
+            favourite,
+            backup,
+        });
+        Ok(true)
+    }
+
+    /// Whether the most recent deletion can be restored.
+    pub fn undo_available(&self) -> bool {
+        self.last_deleted.is_some()
+    }
+
+    /// Restore the most recently deleted file and select it when it is visible.
+    /// A second undo returns false; a newer deletion replaces the older entry.
+    pub fn undo_delete(&mut self) -> Result<bool, String> {
+        let Some(DeletedMedia {
+            path,
+            relative,
+            index,
+            favourite,
+            backup,
+        }) = self.last_deleted.take()
+        else {
+            return Ok(false);
+        };
+
+        if let Err(error) = backup.persist_noclobber(&path) {
+            self.last_deleted = Some(DeletedMedia {
+                path: path.clone(),
+                relative,
+                index,
+                favourite,
+                backup: error.path,
+            });
+            return Err(format!(
+                "Could not restore {}: {}",
+                path.display(),
+                error.error
+            ));
+        }
+
+        if favourite && !self.config.favourites.contains(&path) {
+            self.config.favourites.push(path.clone());
+            self.config.favourites.sort();
+        }
+        self.slides = visible_slides(
+            &self.folder,
+            &self.config,
+            library::scan(&self.folder, self.config.recursive),
+        );
+        self.index = self
+            .slides
+            .iter()
+            .position(|slide| slide == &relative)
+            .unwrap_or_else(|| index.min(self.slides.len().saturating_sub(1)));
         self.elapsed = Duration::ZERO;
         Ok(true)
     }
@@ -417,7 +499,8 @@ videos are skipped.
 Shortcuts:
   Left / Right    previous / next picture or video (also P / N)
   Up / Down       previous / next folder alphabetically
-  Delete/SUPPR/Enter  delete current media (press twice to confirm)
+  Delete/SUPPR/Enter  delete current media immediately
+  U               undo the most recent deletion
   Space / Esc     play / pause the timer or current video
   M               mute / unmute the current video
   S               include / exclude subfolders
@@ -723,6 +806,67 @@ mod tests {
         show.toggle_favourite();
         assert!(show.delete_current().unwrap());
         assert!(show.config.favourites.is_empty());
+    }
+
+    #[test]
+    fn undo_restores_the_deleted_file_and_its_favourite_flag() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("a.png");
+        fs::write(&path, b"original").unwrap();
+        fs::write(directory.path().join("b.png"), b"").unwrap();
+        let mut show = slideshow_in(directory.path());
+        show.toggle_favourite();
+
+        assert!(show.delete_current().unwrap());
+        assert!(!path.exists());
+        assert!(show.config.favourites.is_empty());
+        assert!(show.undo_available());
+
+        assert!(show.undo_delete().unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(show.current(), Some("a.png"));
+        assert!(show.config.favourites.contains(&path));
+        assert!(!show.undo_available());
+        assert!(!show.undo_delete().unwrap());
+    }
+
+    #[test]
+    fn undo_is_single_step_and_does_not_restore_older_deletions() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["a.png", "b.png", "c.png"] {
+            fs::write(directory.path().join(name), b"").unwrap();
+        }
+        let mut show = slideshow_in(directory.path());
+
+        assert!(show.delete_current().unwrap());
+        assert!(show.delete_current().unwrap());
+        assert!(!directory.path().join("a.png").exists());
+        assert!(!directory.path().join("b.png").exists());
+
+        assert!(show.undo_delete().unwrap());
+        assert!(!directory.path().join("a.png").exists());
+        assert!(directory.path().join("b.png").exists());
+        assert_eq!(show.current(), Some("b.png"));
+        assert!(!show.undo_delete().unwrap());
+    }
+
+    #[test]
+    fn undo_does_not_overwrite_a_recreated_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("a.png");
+        fs::write(&path, b"original").unwrap();
+        fs::write(directory.path().join("b.png"), b"").unwrap();
+        let mut show = slideshow_in(directory.path());
+        assert!(show.delete_current().unwrap());
+
+        fs::write(&path, b"replacement").unwrap();
+        assert!(show.undo_delete().is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"replacement");
+        assert!(show.undo_available());
+
+        fs::remove_file(&path).unwrap();
+        assert!(show.undo_delete().unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
     }
 
     #[test]

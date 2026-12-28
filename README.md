@@ -20,8 +20,8 @@ or cloud services.
 - **Favourites**: **F** flags the current photo or video; its filename gets a yellow star. **Shift+F** toggles a favourites-only slideshow.
 - **Video with sound** through mpv and FFmpeg, with a speaker button and **M**
   mute shortcut.
-- **Confirmed deletion**: **Delete/SUPPR** or **Enter** opens a popup; press again
-  to confirm, or cancel safely.
+- **Immediate deletion with Undo**: **Delete/SUPPR** or **Enter** removes the
+  current media; the **Undo** button or **U** restores the most recently deleted item.
 - **Omarchy theme support**: follows the active palette and updates live.
 - **Saved settings**: folder, interval, play state, recursive scanning, favourites,
   favourites-only mode, and the last shown item are restored on launch.
@@ -66,7 +66,8 @@ pics --interval 180       # three minutes between pictures
 | **F** | Favourite / unfavourite the current photo or video |
 | **Shift+F** | Favourites-only slideshow on / off |
 | **I** | Fit (letterbox) ↔ cover (crop) |
-| **Delete / SUPPR / Enter**, twice | Open and confirm deletion |
+| **Delete / SUPPR / Enter** | Delete the current photo or video immediately |
+| **U** or **Undo (U)** button | Restore the most recently deleted item |
 | **+ / =** | Longer picture interval |
 | **- / _** | Shorter picture interval |
 | **F1** | Show the caption strip and edge arrows |
@@ -83,7 +84,9 @@ with a yellow `★`; **Shift+F** shows only favourites, and pressing it again
 restores all media. If there are no favourites in the current folder, the
 favourites-only view explains how to return to all media.
 
-When the delete popup is open, **Esc** cancels it instead of toggling playback.
+Deletion is immediate. After deleting an item, the bottom strip offers **Undo (U)**;
+undo restores the file and its favourite flag and selects it when visible. Only the
+most recent deletion can be undone, and undo lasts for the current app session.
 Rotation replaces the original atomically when its format can be re-encoded. If
 that is not possible, it creates `name.rotated.png` (or `name.rotated-2.png`,
 etc.) beside the original and makes the copy active. A failed overwrite does not
@@ -154,8 +157,8 @@ configuration if Hyprland validation fails.
 
 The test suite covers settings and legacy migration, natural-order and recursive
 scanning, playback timing, image decoding, video metadata and frame selection,
-deletion, keyboard shortcuts, and the real Slint window using a headless testing
-backend.
+immediate deletion and single-step undo, keyboard shortcuts, and the real Slint
+window using a headless testing backend.
 
 More details are in [docs/DESIGN.md](docs/DESIGN.md),
 [docs/OMARCHY.md](docs/OMARCHY.md), and [docs/TESTING.md](docs/TESTING.md).
